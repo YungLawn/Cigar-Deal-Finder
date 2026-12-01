@@ -1,0 +1,121 @@
+import type { DatabaseSync } from "node:sqlite";
+import { addDays, dayDiff, localDate, appTimeZone } from "../lib/dates";
+import { STALE_AFTER_DAYS } from "./store";
+
+/** How long a retailer's deals typically run, learned from the deals we have seen. */
+export interface RunStats {
+  /** Typical (median) length in days, from the first email to the end. */
+  days: number;
+  /** Number of past deals this is based on. */
+  n: number;
+  /** "stated": deals whose emails gave an end date. "history": also deals that simply stopped appearing. */
+  basis: "stated" | "history";
+  scope: "retailer" | "all";
+}
+
+export interface EndStats {
+  byRetailer: Map<string, RunStats>;
+  overall: RunStats | null;
+  /** For display: what each retailer's numbers are based on. */
+  rows: { retailer: string; stated: number; stopped: number; days: number | null }[];
+}
+
+export const MIN_STATED = 3;
+export const MIN_TOTAL = 5;
+const MAX_DAYS = 60;
+
+const median = (xs: number[]) => {
+  const s = [...xs].sort((a, b) => a - b);
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 ? s[m] : Math.round((s[m - 1] + s[m]) / 2);
+};
+
+function summarize(stated: number[], stopped: number[], scope: RunStats["scope"]): RunStats | null {
+  if (stated.length >= MIN_STATED) return { days: median(stated), n: stated.length, basis: "stated", scope };
+  const all = [...stated, ...stopped];
+  if (all.length >= MIN_TOTAL) return { days: median(all), n: all.length, basis: "history", scope };
+  return null;
+}
+
+/**
+ * Learn typical run lengths. Two kinds of evidence, both from deals we already stored:
+ *  - stated: the email gave an end date, so length = end date - first day we saw it.
+ *  - stopped: no end date was given, and the deal hasn't been advertised for 14+ days, so
+ *    length = first to last day advertised (a floor: it ended no earlier than that).
+ * Estimates improve on their own as more mail arrives; nothing is sent to or trained on any model.
+ */
+const statsCache = new WeakMap<DatabaseSync, { key: string; stats: EndStats }>();
+
+/** Recomputed only when deals were added or touched (or the day changes); most page loads reuse it. */
+export function loadEndStats(db: DatabaseSync, now: Date = new Date(), tz: string = appTimeZone()): EndStats {
+  const v = db.prepare("SELECT COUNT(*) AS n, MAX(id) AS id, MAX(last_seen_at) AS seen, MAX(expires_at) AS ex FROM deals").get() as { n: number; id: number | null; seen: string | null; ex: string | null };
+  const key = `${tz}|${localDate(now, tz)}|${v.n}|${v.id}|${v.seen}|${v.ex}`;
+  const hit = statsCache.get(db);
+  if (hit?.key === key) return hit.stats;
+  const stats = computeEndStats(db, now, tz);
+  statsCache.set(db, { key, stats });
+  return stats;
+}
+
+function computeEndStats(db: DatabaseSync, now: Date, tz: string): EndStats {
+  const staleIso = new Date(now.getTime() - STALE_AFTER_DAYS * 86_400_000).toISOString();
+  // Only deals with a stated end, or ones that have stopped appearing, say anything about run length.
+  const rows = db
+    .prepare("SELECT retailer, first_seen_at, last_seen_at, expires_at FROM deals WHERE expires_at IS NOT NULL OR last_seen_at < ?")
+    .all(staleIso) as unknown as {
+    retailer: string;
+    first_seen_at: string;
+    last_seen_at: string;
+    expires_at: string | null;
+  }[];
+  const staleBefore = now.getTime() - STALE_AFTER_DAYS * 86_400_000;
+
+  const stated = new Map<string, number[]>();
+  const stopped = new Map<string, number[]>();
+  const push = (m: Map<string, number[]>, k: string, v: number) => m.set(k, [...(m.get(k) ?? []), v]);
+
+  for (const r of rows) {
+    const first = localDate(new Date(r.first_seen_at), tz);
+    if (r.expires_at) {
+      const d = dayDiff(first, r.expires_at);
+      if (d >= 0 && d <= MAX_DAYS) push(stated, r.retailer, d);
+    } else if (Date.parse(r.last_seen_at) < staleBefore) {
+      const d = dayDiff(first, localDate(new Date(r.last_seen_at), tz));
+      if (d >= 0 && d <= MAX_DAYS) push(stopped, r.retailer, d);
+    }
+  }
+
+  const retailers = new Set([...stated.keys(), ...stopped.keys()]);
+  const byRetailer = new Map<string, RunStats>();
+  const out: EndStats["rows"] = [];
+  for (const r of retailers) {
+    const s = summarize(stated.get(r) ?? [], stopped.get(r) ?? [], "retailer");
+    if (s) byRetailer.set(r, s);
+    out.push({ retailer: r, stated: stated.get(r)?.length ?? 0, stopped: stopped.get(r)?.length ?? 0, days: s?.days ?? null });
+  }
+  const overall = summarize([...stated.values()].flat(), [...stopped.values()].flat(), "all");
+  return { byRetailer, overall, rows: out.sort((a, b) => a.retailer.localeCompare(b.retailer)) };
+}
+
+export interface EndEstimate {
+  /** YYYY-MM-DD */
+  date: string;
+  stats: RunStats;
+  retailer: string;
+}
+
+/** Best guess at the last day of a deal whose email gave no end date; null until there's enough history. */
+export function estimateEnd(
+  d: { retailer: string; first_seen_at: string; last_seen_at: string; expires_at: string | null },
+  stats: EndStats,
+  tz: string = appTimeZone(),
+): EndEstimate | null {
+  if (d.expires_at) return null;
+  const s = stats.byRetailer.get(d.retailer) ?? stats.overall;
+  if (!s) return null;
+  const first = localDate(new Date(d.first_seen_at), tz);
+  const lastSeen = localDate(new Date(d.last_seen_at), tz);
+  const projected = addDays(first, s.days);
+  // It was still being advertised on lastSeen, so it can't have ended earlier than that.
+  return { date: projected > lastSeen ? projected : lastSeen, stats: s, retailer: d.retailer };
+}

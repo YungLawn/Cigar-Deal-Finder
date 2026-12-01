@@ -1,0 +1,194 @@
+import { requireAdmin } from "@/auth/session";
+import { getDb, getState } from "@/db";
+import { guessRetailerName, registrableGuess } from "@/mail/senders";
+import { loadEndStats } from "@/deals/estimate";
+import { referenceStats } from "@/reference/store";
+import { recentUsage } from "@/ingest/usage";
+import {
+  approveSenderAction, blockSenderAction, checkNowAction, recheckLinksAction, rereadSkippedAction, retryMessageAction, unblockSenderAction,
+} from "../actions";
+
+interface SenderRow { domain: string; retailer: string | null; status: string }
+
+export default async function Senders({ searchParams }: { searchParams: Promise<{ msg?: string }> }) {
+  await requireAdmin();
+  const { msg } = await searchParams;
+  const db = getDb();
+
+  const senders = db.prepare("SELECT domain, retailer, status FROM senders ORDER BY domain").all() as unknown as SenderRow[];
+  const waiting = db
+    .prepare(
+      `SELECT sender_domain, COUNT(*) AS n, MAX(subject) AS subject, MAX(from_addr) AS from_addr, MIN(auth_ok) AS auth_ok
+       FROM messages WHERE status = 'new' GROUP BY sender_domain`,
+    )
+    .all() as unknown as { sender_domain: string; n: number; subject: string; from_addr: string; auth_ok: number }[];
+  const counts = db.prepare("SELECT status, COUNT(*) AS n FROM messages GROUP BY status").all() as unknown as { status: string; n: number }[];
+  const failed = db
+    .prepare("SELECT id, from_addr, subject, detail FROM messages WHERE status = 'failed' ORDER BY id DESC LIMIT 20")
+    .all() as unknown as { id: number; from_addr: string; subject: string; detail: string | null }[];
+  const lastPoll = getState(db, "last_poll_at");
+  const learned = loadEndStats(db);
+  const ref = referenceStats(db);
+  const enrichError = getState(db, "enrich_error");
+  const usage = recentUsage(db, 7);
+  const linkCounts = db.prepare("SELECT COALESCE(link_status, 'waiting') AS s, COUNT(*) AS n FROM deals WHERE url IS NOT NULL GROUP BY s").all() as unknown as { s: string; n: number }[];
+  const linkCount = (k: string) => linkCounts.find((c) => c.s === k)?.n ?? 0;
+  const flagged = db
+    .prepare("SELECT id, retailer, title, url, link_status, link_note FROM deals WHERE link_status IN ('mismatch', 'dead') ORDER BY last_seen_at DESC LIMIT 30")
+    .all() as unknown as { id: number; retailer: string; title: string; url: string; link_status: string; link_note: string }[];
+  const linkError = getState(db, "link_check_error");
+
+  const pendingDomains = new Set(senders.filter((s) => s.status === "pending").map((s) => s.domain));
+  const decided = senders.filter((s) => s.status !== "pending");
+
+  return (
+    <>
+      <section className="panel">
+        <div className="between">
+          <div>
+            <h2>Inbox</h2>
+            <p className="muted">
+              Last check: {lastPoll ? new Date(lastPoll).toLocaleString() : "never"} ·{" "}
+              {counts.length ? counts.map((c) => `${c.n} ${c.status}`).join(", ") : "no messages yet"}
+            </p>
+          </div>
+          <form action={checkNowAction}><button className="primary">Check inbox now</button></form>
+        </div>
+        <form action={rereadSkippedAction}>
+          <button className="linklike">Re-read emails that were skipped</button>
+          <span className="muted"> (use after an update that improves reading, e.g. images)</span>
+        </form>
+        {msg && <p className="notice">{msg}</p>}
+      </section>
+
+      <section>
+        <h2>Waiting for your decision</h2>
+        {[...pendingDomains].length === 0 && <p className="muted">No unknown senders.</p>}
+        {[...pendingDomains].map((domain) => {
+          const w = waiting.find((x) => x.sender_domain === domain);
+          const suggested = registrableGuess(domain);
+          return (
+            <div key={domain} className="panel">
+              <p>
+                <strong>{domain}</strong> <span className="muted">{w ? `${w.n} message${w.n === 1 ? "" : "s"} waiting` : ""}</span>
+                {w && w.auth_ok === 0 && <span className="pill warn">failed sender check</span>}
+              </p>
+              {w && <p className="muted">e.g. “{w.subject}” from {w.from_addr}</p>}
+              <form action={approveSenderAction} className="row">
+                <label>Domain to approve<input name="domain" defaultValue={suggested} required /></label>
+                <label>Retailer name<input name="retailer" defaultValue={guessRetailerName(suggested)} required /></label>
+                <button className="primary">Approve</button>
+              </form>
+              <form action={blockSenderAction}>
+                <input type="hidden" name="domain" value={suggested} />
+                <button className="linklike danger">Block {suggested}</button>
+              </form>
+            </div>
+          );
+        })}
+        <p className="muted">Approving a domain also covers its subdomains (e.g. approving <code>shop.com</code> covers <code>e.shop.com</code>). Nothing from a sender is read until you approve it.</p>
+      </section>
+
+      <section>
+        <h2>Decided</h2>
+        {decided.length === 0 && <p className="muted">None yet.</p>}
+        {decided.map((s) => (
+          <div key={s.domain} className="deal slim">
+            <div>
+              <strong>{s.domain}</strong>{" "}
+              <span className="muted">{s.status === "approved" ? `approved as ${s.retailer}` : "blocked"}</span>
+            </div>
+            <form action={unblockSenderAction}>
+              <input type="hidden" name="domain" value={s.domain} />
+              <button className="linklike">Remove</button>
+            </form>
+          </div>
+        ))}
+      </section>
+
+      <section>
+        <h2>What the app has learned</h2>
+        <div className="panel">
+          <p><strong>How long deals run.</strong> Used to estimate an end date when an email gives none. It needs {3} deals with stated end dates per retailer (or {5} observed runs) before it estimates.</p>
+          {learned.rows.length === 0 ? (
+            <p className="muted">Nothing yet. This fills in as emails with end dates arrive.</p>
+          ) : (
+            <table className="mini">
+              <thead><tr><th>Retailer</th><th>Stated end dates</th><th>Runs that stopped</th><th>Typical run</th></tr></thead>
+              <tbody>
+                {learned.rows.map((r) => (
+                  <tr key={r.retailer}><td>{r.retailer}</td><td>{r.stated}</td><td>{r.stopped}</td><td>{r.days === null ? "not enough data" : `~${r.days} day${r.days === 1 ? "" : "s"}`}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          <p style={{ marginTop: 12 }}><strong>Cigar reference.</strong> {ref.found} {ref.found === 1 ? "cigar" : "cigars"} with a known wrapper ({ref.web} looked up on the web, {ref.imported} imported); {ref.notFound} looked up with no confident answer.</p>
+          {enrichError && <p className="error">Last lookup error: {enrichError}</p>}
+        </div>
+      </section>
+
+      <section>
+        <h2>Deal links</h2>
+        <div className="panel">
+          <p>
+            {linkCount("ok")} verified · {linkCount("mismatch")} may point at another product · {linkCount("dead")} broken · {linkCount("blocked") + linkCount("unclear") + linkCount("unreachable")} couldn't be confirmed · {linkCount("waiting")} waiting
+          </p>
+          {linkError && <p className="error">Last link-check error: {linkError}</p>}
+          {flagged.length > 0 && (
+            <table className="mini">
+              <thead><tr><th>Deal</th><th>Retailer</th><th>Problem</th></tr></thead>
+              <tbody>
+                {flagged.map((f) => (
+                  <tr key={f.id}><td><a href={f.url} target="_blank" rel="noopener noreferrer nofollow">{f.title}</a></td><td>{f.retailer}</td><td>{f.link_note}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          <form action={recheckLinksAction} style={{ marginTop: 8 }}><button>Re-check links now</button></form>
+          <p className="muted" style={{ marginTop: 8 }}>
+            Each new link is opened once, by the app, and the page's title and product data are compared with the deal. Stores that block automated visits show as “couldn't be confirmed”, not as wrong. Turn this off with LINK_CHECK=off.
+          </p>
+        </div>
+      </section>
+
+      <section>
+        <h2>Model usage</h2>
+        <div className="panel">
+          {usage.length === 0 ? (
+            <p className="muted">No emails have been read by the model yet.</p>
+          ) : (
+            <table className="mini">
+              <thead><tr><th>Day (UTC)</th><th>Model calls</th><th>Avoided</th><th>Input tokens</th><th>Output tokens</th><th>Images</th></tr></thead>
+              <tbody>
+                {usage.map((u) => (
+                  <tr key={u.day}><td>{u.day}</td><td>{u.calls}</td><td>{u.saved_calls}</td><td>{u.input_tokens.toLocaleString()}</td><td>{u.output_tokens.toLocaleString()}</td><td>{u.images}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          <p className="muted" style={{ marginTop: 8 }}>
+            “Avoided” counts emails that cost nothing: an identical resend, or one whose banner images were already read. Web lookups for wrappers are billed separately by the search tool and are not in these token counts. Check your Anthropic console for the dollar amount.
+          </p>
+        </div>
+      </section>
+
+      {failed.length > 0 && (
+        <section>
+          <h2>Failed to read</h2>
+          {failed.map((m) => (
+            <div key={m.id} className="deal slim">
+              <div>
+                <strong>{m.subject}</strong>
+                <p className="muted">{m.from_addr} · {m.detail}</p>
+              </div>
+              <form action={retryMessageAction}>
+                <input type="hidden" name="id" value={m.id} />
+                <button className="linklike">Retry</button>
+              </form>
+            </div>
+          ))}
+        </section>
+      )}
+    </>
+  );
+}

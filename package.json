@@ -1,0 +1,39 @@
+{
+  "name": "smoke-signal",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "poll": "tsx --env-file-if-exists=.env.local scripts/poll.ts",
+    "mail:check": "tsx --env-file-if-exists=.env.local scripts/mail-check.ts",
+    "user:reset": "tsx --env-file-if-exists=.env.local scripts/user-reset.ts",
+    "user:add": "tsx --env-file-if-exists=.env.local scripts/user-add.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test \"src/**/*.test.ts\"",
+    "reference:import": "tsx --env-file-if-exists=.env.local scripts/reference-import.ts"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
+    "cheerio": "^1.2.0",
+    "imapflow": "^2.12.2",
+    "mailparser": "^3.15.1",
+    "next": "^16.4.6",
+    "nodemailer": "^10.6.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/mailparser": "^3.9.0",
+    "@types/node": "^26.6.11",
+    "@types/nodemailer": "^8.0.2",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3"
+  }
+}
