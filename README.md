@@ -113,14 +113,45 @@ Verified with automated tests and a browser walkthrough using fake mail and a fa
 
 **Not yet verified against the real services** (needs your accounts): the live Gmail IMAP connection, the exact `Authentication-Results` headers Gmail attaches to real retailer mail, a live Claude API call, and how real retailer email layouts extract. Expect some tuning once real promos arrive; `npm run mail:check` and the "Failed to read" list on the Senders page are the starting points.
 
-## Sharing with a few friends
-- Run the production server (`npm run build`, then `npm start`), never `npm run dev`.
-- Put it behind HTTPS (a tunnel such as Cloudflare Tunnel or Tailscale Funnel), set `APP_BASE_URL` to that https address, and set `CLIENT_IP_HEADER` (`cf-connecting-ip` for Cloudflare).
-- Create each friend's account yourself on the **People** page (it shows a one-time temporary password to send them; they can change it on their Account page), or with `npm run user:add`. There is no open sign-up.
-- Deal links come from the promo inbox's newsletters and may carry tracking tokens tied to that inbox. Friends clicking them is harmless but visible to the retailer.
-- Friends with an account receive alert emails if `ALERT_EMAILS` is not off.
+## Sharing a sneak peek with a few friends
+This keeps the app on your own computer and lets friends in through a Cloudflare Tunnel, with Cloudflare Access asking for their email before they can even see the login page. Cost: about $10 a year for a domain.
 
-## Before making it public
-- Age gate (tobacco is 21+) and local legal review. Republishing retailers' promotions publicly has different considerations than personal use.
-- Open sign-up, password reset, HTTPS (set `APP_BASE_URL` to the https address), rate limiting, a real host/database.
-- Login lockout is per email (5 failures / 15 min), which also means someone could lock you out by guessing; add per-IP limits for a public site.
+**Before you start:** a domain whose DNS is on a free Cloudflare account, and a computer that stays on (set Windows sleep to "Never" while plugged in).
+
+1. **App settings** in `.env.local`:
+   ```
+   APP_BASE_URL=https://signal.yourdomain.com
+   CLIENT_IP_HEADER=cf-connecting-ip
+   POLL_EVERY_MINUTES=15
+   ```
+   With an https `APP_BASE_URL` the login cookie is Secure, so sign in through the https address from now on, not `http://localhost:3000`.
+2. **Run it privately:** `npm run build`, then `npm run start:private`. It listens on 127.0.0.1:3000 only, so nothing else on your network can reach it.
+3. **Install the tunnel program:** `winget install --id Cloudflare.cloudflared`
+4. **Create the tunnel** (the first command opens a browser to choose your domain):
+   ```
+   cloudflared tunnel login
+   cloudflared tunnel create smoke-signal
+   cloudflared tunnel route dns smoke-signal signal.yourdomain.com
+   ```
+5. **Tell it where the app is.** Create `%USERPROFILE%\.cloudflared\config.yml` (use the tunnel id printed in step 4):
+   ```
+   tunnel: smoke-signal
+   credentials-file: C:\Users\YOU\.cloudflared\TUNNEL-ID.json
+   ingress:
+     - hostname: signal.yourdomain.com
+       service: http://127.0.0.1:3000
+     - service: http_status:404
+   ```
+   Use `127.0.0.1`, not `localhost`: on Windows `localhost` can resolve to the IPv6 address, where the app isn't listening.
+6. **Start the tunnel:** `cloudflared tunnel run smoke-signal`. Leave both windows open while testing.
+7. **Add the Cloudflare Access gate.** In the Cloudflare dashboard open Zero Trust (the free plan covers 50 people), then Access, Applications, Add an application, Self-hosted. Use your hostname, and add a policy that allows only your friends' email addresses (and yours). Friends get a one-time code by email.
+8. **Test in a private browser window:** the address should ask for an email code first, then show the app's login. Then check that `http://YOUR-PC-ADDRESS:3000` no longer opens from your phone.
+9. **Add each friend** on the People page, and send them the temporary password privately. They confirm 21+ on first sign-in and can change the password on the Account page.
+10. **Keep it running** after reboots: in Task Scheduler create two tasks that run at logon, one running `npm run start:private` in this folder, and one running `cloudflared tunnel run smoke-signal`. (`cloudflared service install` also works, but as a Windows service it reads its config from a different folder; copy `config.yml` and the credentials file there if you use it.)
+
+**Stopping:** end the two tasks (or close the windows). Nothing is exposed once the tunnel stops.
+
+**Ongoing:** glance at Reports and the red banner now and then, and copy `data\backups` somewhere off this computer (set `BACKUP_DIR` to a synced folder to automate it).
+
+## Before making it public (open sign-up)
+Done already: a 21+ agreement, terms and privacy page, per-address login and request limits, https support. Still needed: a legal review of republishing retailers' promotions to the public, open sign-up with email verification and password reset by email, CAPTCHA or similar abuse protection, and a real host with off-machine backups. Per-email lockout also lets someone lock a friend out for 15 minutes by guessing.

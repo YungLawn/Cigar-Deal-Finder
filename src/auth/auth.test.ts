@@ -27,7 +27,7 @@ test("create user, log in, session lookup and logout", async () => {
   const r = await login(db, "ME@example.com", PW, NOW);
   assert.ok(r.ok);
   const u = userForToken(db, r.token, NOW);
-  assert.deepEqual(u, { id, email: "me@example.com", name: "Me", is_admin: true });
+  assert.deepEqual(u, { id, email: "me@example.com", name: "Me", is_admin: true, terms_accepted: false });
 
   const stored = db.prepare("SELECT token_hash FROM sessions").get() as { token_hash: string };
   assert.notEqual(stored.token_hash, r.token, "only a hash is stored");

@@ -6,10 +6,10 @@ import { clientIp, cookieSecure } from "@/lib/config";
 import { checkLinks, resetLinkChecks } from "@/links/check";
 import { revalidatePath } from "next/cache";
 import { getDb, getState } from "@/db";
-import { changePassword, createUser, login, removeUser, resetPasswordById, setEmailMode, temporaryPassword } from "@/auth/service";
+import { acceptTerms, changePassword, createUser, login, removeUser, resetPasswordById, setEmailMode, temporaryPassword } from "@/auth/service";
 import { watchQueryFor } from "@/deals/product";
 import { flagDeal, resolveFlagsForDeal, type Resolution } from "@/deals/flags";
-import { clearSession, requireAdmin, requireUser, setSessionCookie } from "@/auth/session";
+import { clearSession, getCurrentUser, requireAdmin, requireUser, setSessionCookie } from "@/auth/session";
 import { addWatch, deleteWatch, markAllRead, setWatchActive } from "@/alerts/engine";
 import { approveSender, blockSender, removeSender } from "@/mail/senders";
 import { rereadSkipped, retryMessage } from "@/ingest/process";
@@ -230,4 +230,13 @@ export async function changePasswordAction(form: FormData) {
   }
   await setSessionCookie(session.token, session.expires);
   redirect("/account?saved=1");
+}
+
+export async function acceptTermsAction(form: FormData) {
+  const user = await getCurrentUser();
+  if (!user) redirect("/login");
+  if (form.get("adult") !== "1") redirect("/welcome?error=1");
+  acceptTerms(getDb(), user.id, new Date());
+  revalidatePath("/", "layout");
+  redirect("/");
 }

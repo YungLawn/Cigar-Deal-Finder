@@ -125,3 +125,8 @@ details.flag summary { cursor: pointer; color: var(--muted); font-size: 0.85rem;
   table.mini { display: block; overflow-x: auto; }
   .banner { padding: 10px 12px; }
 }
+
+.prose { max-width: 680px; margin: 0 auto; }
+.prose h2 { margin-top: 22px; }
+.prose ul { padding-left: 20px; margin: 6px 0; }
+.prose li { margin: 4px 0; }

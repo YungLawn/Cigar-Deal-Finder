@@ -1,11 +1,12 @@
 {
   "name": "smoke-signal",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "private": true,
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
+    "start:private": "next start -H 127.0.0.1",
     "poll": "tsx --env-file-if-exists=.env.local scripts/poll.ts",
     "mail:check": "tsx --env-file-if-exists=.env.local scripts/mail-check.ts",
     "backup": "tsx --env-file-if-exists=.env.local scripts/backup.ts",

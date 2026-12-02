@@ -20,7 +20,7 @@ export const viewport: Viewport = { width: "device-width", initialScale: 1 };
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const user = await getCurrentUser();
   const db = user ? getDb() : null;
-  const unread = user && db ? unreadCount(db, user.id) : 0;
+  const unread = user?.terms_accepted && db ? unreadCount(db, user.id) : 0;
   const reports = user?.is_admin && db ? openFlagCount(db) : 0;
   // Admins see a banner when the inbox hasn't been read for a day or the last backup failed; the
   // email alert can't help if the same Gmail login is what broke.
@@ -32,7 +32,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       <body>
         <header className="site-header">
           <Link href="/" className="brand">{APP_NAME}</Link>
-          {user && (
+          {user?.terms_accepted && (
             <nav>
               <Link href="/">Deals</Link>
               <Link href="/compare">Compare</Link>
@@ -53,7 +53,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         {backup?.error && <div className="banner" role="alert">The last database backup failed: {backup.error}</div>}
         <main className="container">{children}</main>
         <footer className="site-footer">
-          For adults 21+ only. Deals come from retailer emails and can end without notice; confirm price and terms on the retailer&apos;s site.
+          For adults 21+ only. Deals come from retailer emails and can end without notice; confirm price and terms on the retailer&apos;s site. <Link href="/terms">Terms and privacy</Link>
         </footer>
       </body>
     </html>

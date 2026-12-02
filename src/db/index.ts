@@ -106,7 +106,8 @@ CREATE TABLE IF NOT EXISTS users (
   is_admin      INTEGER NOT NULL DEFAULT 0,
   created_at    TEXT NOT NULL,
   email_mode    TEXT NOT NULL DEFAULT 'instant' CHECK (email_mode IN ('instant','daily','off')),
-  last_digest_on TEXT
+  last_digest_on TEXT,
+  terms_accepted_at TEXT
 );
 
 -- Only a hash of the session token is stored, so a leaked database can't be replayed.
@@ -224,6 +225,7 @@ function migrate(db: DatabaseSync): void {
   const userCols = columnsOf(db, "users");
   if (!userCols.includes("email_mode")) db.exec("ALTER TABLE users ADD COLUMN email_mode TEXT NOT NULL DEFAULT 'instant' CHECK (email_mode IN ('instant','daily','off'))");
   if (!userCols.includes("last_digest_on")) db.exec("ALTER TABLE users ADD COLUMN last_digest_on TEXT");
+  if (!userCols.includes("terms_accepted_at")) db.exec("ALTER TABLE users ADD COLUMN terms_accepted_at TEXT");
   const sql = (db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'deals'").get() as { sql: string }).sql;
   if (!sql.includes("'promo'") || /sale_price_cents\s+INTEGER\s+NOT NULL/i.test(sql)) rebuildDeals(db);
   db.exec(DEAL_INDEXES);

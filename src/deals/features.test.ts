@@ -13,7 +13,9 @@ import { sendAlertDigests } from "../alerts/email";
 import { addWatch, createAlerts } from "../alerts/engine";
 import { backupDatabase } from "../ops/backup";
 import { alertIfUnhealthy, inboxHealth } from "../ops/health";
-import { createUser, listUsers, removeUser, resetPasswordById, setEmailMode, changePassword, login } from "../auth/service";
+import { acceptTerms, createUser, listUsers, removeUser, resetPasswordById, setEmailMode, changePassword, login } from "../auth/service";
+import { allowRequest, rateLimitPerMinute, resetRateLimits } from "../lib/ratelimit";
+import { startSession, userForToken } from "../auth/service";
 import type { ExtractedDeal } from "../extract/schema";
 
 const NOW = new Date("2026-11-30T15:00:00Z"); // 10:00 in New York
@@ -271,6 +273,7 @@ test("migration adds the new columns to a v1.0.1 database and backfills keys", (
     db.exec("DROP INDEX IF EXISTS idx_deals_product");
     db.exec("ALTER TABLE deals DROP COLUMN product_key");
     db.exec("ALTER TABLE users DROP COLUMN email_mode");
+    db.exec("ALTER TABLE users DROP COLUMN terms_accepted_at");
     db.exec("DROP TABLE deal_flags");
     db.prepare("DELETE FROM state WHERE key = 'product_key_version'").run();
     db.close();
@@ -281,4 +284,29 @@ test("migration adds the new columns to a v1.0.1 database and backfills keys", (
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("the 21+ agreement is recorded once and shows on the signed-in user", () => {
+  const db = openMemoryDb();
+  const id = createUser(db, { email: "me@x.com", name: "Me", password: "correct horse battery" }, NOW);
+  const { token } = startSession(db, id, NOW);
+  assert.equal(userForToken(db, token, NOW)!.terms_accepted, false);
+  acceptTerms(db, id, NOW);
+  const first = (db.prepare("SELECT terms_accepted_at AS t FROM users WHERE id = ?").get(id) as any).t;
+  assert.equal(userForToken(db, token, NOW)!.terms_accepted, true);
+  acceptTerms(db, id, day(5));
+  assert.equal((db.prepare("SELECT terms_accepted_at AS t FROM users WHERE id = ?").get(id) as any).t, first, "the first acceptance time is kept");
+});
+
+test("rate limit: allows a burst up to the limit per address per minute, then resets; 0 turns it off", () => {
+  resetRateLimits();
+  const t0 = 1_000_000;
+  for (let i = 0; i < 5; i++) assert.equal(allowRequest("1.2.3.4", 5, t0 + i), true);
+  assert.equal(allowRequest("1.2.3.4", 5, t0 + 10), false, "sixth request in the minute");
+  assert.equal(allowRequest("5.6.7.8", 5, t0 + 10), true, "another address is unaffected");
+  assert.equal(allowRequest("1.2.3.4", 5, t0 + 60_001), true, "next minute");
+  for (let i = 0; i < 50; i++) assert.equal(allowRequest("9.9.9.9", 0, t0), true);
+  assert.equal(rateLimitPerMinute({}), 300);
+  assert.equal(rateLimitPerMinute({ RATE_LIMIT_PER_MINUTE: "0" }), 0);
+  assert.equal(rateLimitPerMinute({ RATE_LIMIT_PER_MINUTE: "abc" }), 300);
 });

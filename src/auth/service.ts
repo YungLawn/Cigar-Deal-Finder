@@ -7,6 +7,8 @@ export interface User {
   email: string;
   name: string;
   is_admin: boolean;
+  /** Has agreed to the 21+ and terms notice shown at first sign-in. */
+  terms_accepted: boolean;
 }
 
 export const SESSION_DAYS = 30;
@@ -100,15 +102,20 @@ export function userForToken(db: DatabaseSync, token: string | undefined, now: D
   if (!token) return null;
   const row = db
     .prepare(
-      `SELECT u.id, u.email, u.name, u.is_admin FROM sessions s JOIN users u ON u.id = s.user_id
+      `SELECT u.id, u.email, u.name, u.is_admin, u.terms_accepted_at FROM sessions s JOIN users u ON u.id = s.user_id
        WHERE s.token_hash = ? AND s.expires_at > ?`,
     )
-    .get(sha256(token), now.toISOString()) as { id: number; email: string; name: string; is_admin: number } | undefined;
-  return row ? { id: row.id, email: row.email, name: row.name, is_admin: !!row.is_admin } : null;
+    .get(sha256(token), now.toISOString()) as { id: number; email: string; name: string; is_admin: number; terms_accepted_at: string | null } | undefined;
+  return row ? { id: row.id, email: row.email, name: row.name, is_admin: !!row.is_admin, terms_accepted: !!row.terms_accepted_at } : null;
 }
 
 export function endSession(db: DatabaseSync, token: string | undefined): void {
   if (token) db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(sha256(token));
+}
+
+/** Records that the person confirmed they are 21 or older and accepted the terms. Idempotent. */
+export function acceptTerms(db: DatabaseSync, userId: number, now: Date): void {
+  db.prepare("UPDATE users SET terms_accepted_at = ? WHERE id = ? AND terms_accepted_at IS NULL").run(now.toISOString(), userId);
 }
 
 export type EmailMode = "instant" | "daily" | "off";

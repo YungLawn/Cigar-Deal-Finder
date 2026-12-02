@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { cookieSecure } from "./lib/config";
+import { clientIp, cookieSecure } from "./lib/config";
+import { allowRequest, rateLimitPerMinute } from "./lib/ratelimit";
 
 /**
  * Gives every page view a fresh nonce and a Content-Security-Policy that lets only the app's own
@@ -7,6 +8,12 @@ import { cookieSecure } from "./lib/config";
  * Every page here is rendered per request (they read the login cookie), which nonces require.
  */
 export function proxy(request: NextRequest) {
+  // Slow down one address sending far more requests than a person would. Needs CLIENT_IP_HEADER,
+  // otherwise there is no trustworthy address to count.
+  const ip = clientIp((n) => request.headers.get(n));
+  if (ip && !allowRequest(ip, rateLimitPerMinute())) {
+    return new NextResponse("Too many requests. Please slow down.", { status: 429, headers: { "Retry-After": "60", "Content-Type": "text/plain" } });
+  }
   const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
   const dev = process.env.NODE_ENV === "development";
   const csp = [

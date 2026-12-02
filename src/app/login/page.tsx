@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/auth/session";
 import { loginAction } from "../actions";
@@ -13,7 +14,7 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
       <label>Email<input name="email" type="email" autoComplete="username" required autoFocus /></label>
       <label>Password<input name="password" type="password" autoComplete="current-password" required /></label>
       <button className="primary">Log in</button>
-      <p className="muted">Accounts are created by the site owner.</p>
+      <p className="muted">Accounts are created by the site owner. <Link href="/terms">Terms and privacy</Link></p>
     </form>
   );
 }
