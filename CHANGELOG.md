@@ -1,16 +1,32 @@
 # Changelog
 
-## 1.0.2 — Ready for a few friends (2026-12-02)
-- Login attempts are now also limited per visitor address (20 failures / 15 min), on top of the per-email limit. Needs `CLIENT_IP_HEADER` when the app is behind a proxy or tunnel; unset, behaviour is unchanged.
-- Pages ask search engines not to index them (`X-Robots-Tag`, `robots.txt`).
-- Checked: watches and alerts are scoped to their owner on every read and write; Senders and all inbox actions are admin-only.
-- Measured on a production build with 20,000 deals: pages 0.1 s, 20 simultaneous visitors all served within 2 s.
+## 1.1.0 — Compare prices, price history, accounts and safety nets (2026-12-02)
+**For finding deals**
+- **Compare page:** the same cigar (brand, line and size; wrapper variants kept apart) matched across retailers and ranked by price per cigar, with the saving over the next-cheapest retailer. Cigars only one retailer has can be shown too. Deals that are reported wrong, hidden or have a broken link are never shown as "best".
+- **Price history:** every price seen for a cigar is kept already; each deal now shows a small price line and a "Lowest we've seen" badge. The badge appears only when at least three earlier prices over at least a week back it up.
+- **Watch this:** one click on a deal card creates a watch for that brand, line and size.
+- **Wrong deal:** friends can report a deal that was read wrongly (wrong price, cigar or pack, over, other). Admins get a Reports page with Mark fixed, Dismiss, and Hide deal.
+- **Phone layout:** single-column filters, larger tap targets, nothing wider than the screen.
 
-## 1.0.1 — Lower model spend (2026-12-01)
+**For running it**
+- **Backups:** one consistent copy of the database a day (`data/backups`, newest 7 kept, `npm run backup` to make one now). `BACKUPS=off`, `BACKUP_DIR` and `BACKUP_KEEP` adjust it.
+- **Failure alerts:** if no inbox check succeeds for 24 hours, admins get an email (at most once a day) with the last error; admins also see a red banner on every page, and one for a failed backup.
+- **People page (admin):** list, add, reset password and remove. New and reset accounts get a one-time temporary password shown once.
+- **Account page:** everyone can choose instant emails, a daily digest (sent after 8 am in the app's timezone) or no email, and change their own password.
+
+**Under the hood**
+- Database changes are applied automatically on start (new `product_key`, `hidden`, `email_mode` columns and a `deal_flags` table); existing data is kept and cigars are matched at the first start.
+- 147 tests. Measured on a production build with 20,000 deals: deals page about 0.2 s, compare page 0.1 s once cached.
+
+## 1.0.1 — Lower model spend, ready for a few friends (2026-12-02)
 - Failures are no longer all retried three times at full price: temporary ones retry (up to 6 times, pausing after two in a row), a cut-off answer is not retried, an odd answer gets one more try.
 - A bad API key, wrong model name or empty account now stops the check and leaves emails untouched (they used to be marked failed); the Senders page shows why.
 - New `DAILY_TOKEN_BUDGET` hard limit; usage is now counted per local day instead of UTC.
 - Web lookups of wrappers are now off unless `REFERENCE_LOOKUP=on` (they were on by default). Saved answers are still used.
+- Login attempts are now also limited per visitor address (20 failures / 15 min), on top of the per-email limit. Needs `CLIENT_IP_HEADER` when the app is behind a proxy or tunnel; unset, behaviour is unchanged.
+- Pages ask search engines not to index them (`X-Robots-Tag`, `robots.txt`).
+- Checked: watches and alerts are scoped to their owner on every read and write; Senders and all inbox actions are admin-only.
+- Measured on a production build with 20,000 deals: pages 0.1 s, 20 simultaneous visitors all served within 2 s.
 
 ## 1.0.0 — Smoke Signal (2026-12-01)
 

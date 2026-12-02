@@ -1,10 +1,14 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { cookies, headers } from "next/headers";
+import { clientIp, cookieSecure } from "@/lib/config";
 import { checkLinks, resetLinkChecks } from "@/links/check";
 import { revalidatePath } from "next/cache";
 import { getDb, getState } from "@/db";
-import { login } from "@/auth/service";
+import { changePassword, createUser, login, removeUser, resetPasswordById, setEmailMode, temporaryPassword } from "@/auth/service";
+import { watchQueryFor } from "@/deals/product";
+import { flagDeal, resolveFlagsForDeal, type Resolution } from "@/deals/flags";
 import { clearSession, requireAdmin, requireUser, setSessionCookie } from "@/auth/session";
 import { addWatch, deleteWatch, markAllRead, setWatchActive } from "@/alerts/engine";
 import { approveSender, blockSender, removeSender } from "@/mail/senders";
@@ -24,7 +28,8 @@ function parsePct(s: string): number | null {
 }
 
 export async function loginAction(form: FormData) {
-  const r = await login(getDb(), text(form, "email"), String(form.get("password") ?? ""), new Date());
+  const h = await headers();
+  const r = await login(getDb(), text(form, "email"), String(form.get("password") ?? ""), new Date(), clientIp((n) => h.get(n)));
   if (!r.ok) redirect(`/login?error=${r.reason}`);
   await setSessionCookie(r.token, r.expires);
   redirect("/");
@@ -123,4 +128,106 @@ export async function recheckLinksAction() {
   revalidatePath("/", "layout");
   if (r.busy) redirect(`/senders?msg=${encodeURIComponent("Links are already being checked; try again in a minute.")}`);
   redirect(`/senders?msg=${encodeURIComponent(`${r.checked} link${r.checked === 1 ? "" : "s"} re-checked. More are checked on each inbox check.`)}`);
+}
+
+/** One click on a deal card: watch for this brand, line and size. */
+export async function watchDealAction(form: FormData) {
+  const user = await requireUser();
+  const db = getDb();
+  const deal = db.prepare("SELECT title, brand, line, vitola, vitola_group FROM deals WHERE id = ?").get(Number(form.get("id"))) as
+    | { title: string; brand: string | null; line: string | null; vitola: string | null; vitola_group: string | null }
+    | undefined;
+  if (!deal) return;
+  const query = watchQueryFor(deal);
+  const exists = db.prepare("SELECT 1 FROM watches WHERE user_id = ? AND query = ?").get(user.id, query);
+  if (!exists) {
+    try {
+      addWatch(db, user.id, { query, label: [deal.brand, deal.line, deal.vitola_group ?? deal.vitola].filter(Boolean).join(" ") || deal.title }, new Date());
+    } catch (e) {
+      redirect(`/alerts?error=${encodeURIComponent(e instanceof Error ? e.message : "Could not save")}`);
+    }
+  }
+  revalidatePath("/", "layout");
+}
+
+export async function flagDealAction(form: FormData) {
+  const user = await requireUser();
+  const dealId = Number(form.get("id"));
+  try {
+    flagDeal(getDb(), user.id, dealId, text(form, "reason"), text(form, "note"), new Date());
+  } catch (e) {
+    redirect(`/?flagerror=${encodeURIComponent(e instanceof Error ? e.message : "Could not save")}`);
+  }
+  revalidatePath("/", "layout");
+}
+
+export async function resolveFlagAction(form: FormData) {
+  await requireAdmin();
+  resolveFlagsForDeal(getDb(), Number(form.get("deal")), text(form, "resolution") as Resolution, new Date());
+  revalidatePath("/", "layout");
+}
+
+export async function setEmailModeAction(form: FormData) {
+  const user = await requireUser();
+  try {
+    setEmailMode(getDb(), user.id, text(form, "mode"));
+  } catch (e) {
+    redirect(`/account?error=${encodeURIComponent(e instanceof Error ? e.message : "Could not save")}`);
+  }
+  redirect("/account?saved=1");
+}
+
+/** The one-time password travels in a short-lived cookie rather than the address bar, so it stays out of history and logs. */
+async function flashPassword(email: string, password: string, reset: boolean) {
+  (await cookies()).set("cc_flash", JSON.stringify({ email, password, reset }), { httpOnly: true, sameSite: "strict", secure: cookieSecure(), path: "/users", maxAge: 120 });
+}
+
+export async function addUserAction(form: FormData) {
+  await requireAdmin();
+  const password = temporaryPassword();
+  try {
+    createUser(getDb(), { email: text(form, "email"), name: text(form, "name"), password, isAdmin: form.get("admin") === "1" }, new Date());
+  } catch (e) {
+    redirect(`/users?error=${encodeURIComponent(e instanceof Error ? e.message : "Could not add")}`);
+  }
+  await flashPassword(text(form, "email").toLowerCase(), password, false);
+  revalidatePath("/users");
+  redirect("/users");
+}
+
+export async function resetUserAction(form: FormData) {
+  await requireAdmin();
+  let r: { email: string; password: string };
+  try {
+    r = resetPasswordById(getDb(), Number(form.get("id")));
+  } catch (e) {
+    redirect(`/users?error=${encodeURIComponent(e instanceof Error ? e.message : "Could not reset")}`);
+  }
+  await flashPassword(r.email, r.password, true);
+  redirect("/users");
+}
+
+export async function removeUserAction(form: FormData) {
+  const admin = await requireAdmin();
+  try {
+    removeUser(getDb(), admin.id, Number(form.get("id")));
+  } catch (e) {
+    redirect(`/users?error=${encodeURIComponent(e instanceof Error ? e.message : "Could not remove")}`);
+  }
+  revalidatePath("/users");
+  redirect("/users");
+}
+
+export async function changePasswordAction(form: FormData) {
+  const user = await requireUser();
+  const next = String(form.get("next") ?? "");
+  if (next !== String(form.get("confirm") ?? "")) redirect(`/account?error=${encodeURIComponent("The new passwords don't match.")}`);
+  let session: { token: string; expires: Date };
+  try {
+    session = await changePassword(getDb(), user.id, String(form.get("current") ?? ""), next, new Date());
+  } catch (e) {
+    redirect(`/account?error=${encodeURIComponent(e instanceof Error ? e.message : "Could not change the password")}`);
+  }
+  await setSessionCookie(session.token, session.expires);
+  redirect("/account?saved=1");
 }

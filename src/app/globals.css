@@ -74,10 +74,6 @@ button.danger { color: var(--danger); }
 .pill.warn { color: var(--danger); margin-left: 8px; }
 .badge { background: var(--accent); color: var(--accent-text); border-radius: 999px; padding: 0 8px; font-size: 0.78rem; margin-left: 6px; font-weight: 700; }
 
-@media (max-width: 560px) {
-  .deal { flex-direction: column; }
-  .price { align-items: flex-start; text-align: left; }
-}
 
 .ends { margin-top: 4px; font-size: 0.92rem; }
 .ends.urgent strong { color: var(--danger); }
@@ -89,3 +85,43 @@ button.danger { color: var(--danger); }
 table.mini { border-collapse: collapse; width: 100%; font-size: 0.92rem; margin-top: 8px; }
 table.mini th, table.mini td { text-align: left; padding: 4px 10px 4px 0; border-bottom: 1px solid var(--border); }
 table.mini th { color: var(--muted); font-weight: 600; }
+
+.pill.good { color: var(--good); margin-right: 8px; }
+.banner { background: var(--danger); color: #fff; padding: 10px 20px; font-weight: 600; text-align: center; }
+.history { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 6px; }
+.spark { color: var(--accent); flex: none; }
+.small { font-size: 0.85rem; }
+.deal-main { min-width: 0; flex: 1 1 auto; }
+.stack { display: grid; gap: 10px; align-content: start; }
+.narrow-form { max-width: 360px; }
+.radio { display: flex; align-items: flex-start; gap: 10px; color: var(--text); font-size: 1rem; }
+.radio input { margin-top: 5px; }
+details.flag { margin-top: 6px; }
+details.flag summary { cursor: pointer; color: var(--muted); font-size: 0.85rem; width: fit-content; }
+.compare tr.best td { background: var(--tint); }
+.compare table.mini td:last-child, .compare table.mini th:last-child { text-align: right; padding-right: 0; }
+.table-scroll { overflow-x: auto; }
+
+/* Phones: one column, bigger tap targets, nothing wider than the screen. */
+@media (max-width: 640px) {
+  .site-header { padding: 10px 12px; }
+  .site-header nav { width: 100%; gap: 0 16px; }
+  .site-header nav a, .site-header nav button { padding: 8px 2px; }
+  .container { padding: 16px 12px 40px; }
+  .filters { display: grid; grid-template-columns: 1fr 1fr; }
+  .filters input[name="q"], .filters .check, .filters button { grid-column: 1 / -1; }
+  .filters input:not([type=checkbox]), .filters select { width: 100%; min-width: 0; }
+  input:not([type=checkbox]):not([type=radio]), select, button.primary { min-height: 44px; }
+  input[type=checkbox], input[type=radio] { width: 22px; height: 22px; flex: none; }
+  .filters .check { padding: 6px 0; }
+  button.linklike, .actions a { padding: 8px 0; }
+  .row { align-items: stretch; }
+  .row > label, .row input:not([type=checkbox]), .row select { width: 100%; }
+  .row > label.check { width: auto; }
+  .deal { flex-direction: column; gap: 10px; }
+  .deal.slim { align-items: stretch; }
+  .price { align-items: flex-start; text-align: left; min-width: 0; flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+  .compare .price { flex-direction: column; }
+  table.mini { display: block; overflow-x: auto; }
+  .banner { padding: 10px 12px; }
+}

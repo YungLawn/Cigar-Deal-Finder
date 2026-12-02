@@ -29,3 +29,18 @@ export function dailyTokenBudget(env: Record<string, string | undefined> = proce
   const n = Number(env.DAILY_TOKEN_BUDGET);
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : null;
 }
+
+/**
+ * The visitor's address, read from the header named by CLIENT_IP_HEADER (for example cf-connecting-ip behind
+ * a Cloudflare Tunnel, or x-forwarded-for behind one reverse proxy). Unset means the app is not behind a proxy
+ * it trusts, so no address is used: a client-supplied header would be trivial to fake.
+ */
+export function clientIp(get: (name: string) => string | null, env: Record<string, string | undefined> = process.env): string | null {
+  const name = env.CLIENT_IP_HEADER?.trim().toLowerCase();
+  if (!name) return null;
+  const raw = get(name);
+  if (!raw) return null;
+  // x-forwarded-for lists every hop; the last entry is the one our own proxy appended.
+  const ip = raw.split(",").pop()!.trim().slice(0, 64);
+  return /^[0-9a-f:.]+$/i.test(ip) ? ip : null;
+}

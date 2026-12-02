@@ -2,6 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import fs from "node:fs";
 import path from "node:path";
 import { upgradeDeals } from "../deals/maintenance";
+import { backfillProductKeys } from "../deals/product";
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS state (
@@ -75,7 +76,9 @@ CREATE TABLE IF NOT EXISTS deals (
   link_url             TEXT,
   link_final_url       TEXT,
   link_title           TEXT,
-  link_note            TEXT
+  link_note            TEXT,
+  product_key          TEXT,
+  hidden               INTEGER NOT NULL DEFAULT 0
 );
 
 -- Banner images the model has already read, so a repeated banner is never paid for twice.
@@ -101,7 +104,9 @@ CREATE TABLE IF NOT EXISTS users (
   name          TEXT NOT NULL,
   password_hash TEXT NOT NULL,
   is_admin      INTEGER NOT NULL DEFAULT 0,
-  created_at    TEXT NOT NULL
+  created_at    TEXT NOT NULL,
+  email_mode    TEXT NOT NULL DEFAULT 'instant' CHECK (email_mode IN ('instant','daily','off')),
+  last_digest_on TEXT
 );
 
 -- Only a hash of the session token is stored, so a leaked database can't be replayed.
@@ -141,9 +146,24 @@ CREATE TABLE IF NOT EXISTS cigar_reference (
 
 CREATE TABLE IF NOT EXISTS login_failures (
   email TEXT NOT NULL,
-  at    INTEGER NOT NULL
+  at    INTEGER NOT NULL,
+  ip    TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_login_failures ON login_failures(email, at);
+
+-- A friend's report that a deal was read wrongly; the admin reviews these.
+CREATE TABLE IF NOT EXISTS deal_flags (
+  id          INTEGER PRIMARY KEY,
+  deal_id     INTEGER NOT NULL REFERENCES deals(id) ON DELETE CASCADE,
+  user_id     INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  reason      TEXT NOT NULL,
+  note        TEXT,
+  created_at  TEXT NOT NULL,
+  resolved_at TEXT,
+  resolution  TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_flags_deal ON deal_flags(deal_id);
+CREATE INDEX IF NOT EXISTS idx_flags_open ON deal_flags(resolved_at);
 
 CREATE TABLE IF NOT EXISTS alerts (
   id         INTEGER PRIMARY KEY,
@@ -164,7 +184,7 @@ const DEAL_COLUMNS = [
   "id", "retailer", "message_id", "title", "brand", "line", "vitola", "kind", "pack_label", "pack_size", "sale_price_cents",
   "original_price_cents", "unit_price_cents", "discount_pct", "promo_code", "conditions", "expires_at", "url", "search_text",
   "dedupe_key", "first_seen_at", "last_seen_at", "mail_count", "wrapper", "vitola_group", "wrapper_group", "ends_text", "attrs_source", "image_url",
-  "link_status", "link_checked_at", "link_url", "link_final_url", "link_title", "link_note",
+  "link_status", "link_checked_at", "link_url", "link_final_url", "link_title", "link_note", "product_key", "hidden",
 ];
 
 const DEAL_INDEXES = `
@@ -176,6 +196,7 @@ CREATE INDEX IF NOT EXISTS idx_deals_wrapper ON deals(wrapper_group);
 CREATE INDEX IF NOT EXISTS idx_deals_brand ON deals(brand COLLATE NOCASE);
 CREATE INDEX IF NOT EXISTS idx_deals_image ON deals(image_url);
 CREATE INDEX IF NOT EXISTS idx_deals_linkstatus ON deals(link_status);
+CREATE INDEX IF NOT EXISTS idx_deals_product ON deals(product_key);
 `;
 
 const columnsOf = (db: DatabaseSync, table: string) => (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name);
@@ -187,21 +208,29 @@ const columnsOf = (db: DatabaseSync, table: string) => (db.prepare(`PRAGMA table
  */
 function migrate(db: DatabaseSync): void {
   const msgCols = columnsOf(db, "messages");
+  const lfCols = (db.prepare("PRAGMA table_info(login_failures)").all() as { name: string }[]).map((c) => c.name);
+  if (!lfCols.includes("ip")) db.exec("ALTER TABLE login_failures ADD COLUMN ip TEXT");
+  db.exec("CREATE INDEX IF NOT EXISTS idx_login_failures_ip ON login_failures(ip, at)");
   if (!msgCols.includes("images_json")) db.exec("ALTER TABLE messages ADD COLUMN images_json TEXT");
   if (!msgCols.includes("content_hash")) db.exec("ALTER TABLE messages ADD COLUMN content_hash TEXT");
   if (!msgCols.includes("clean_version")) db.exec("ALTER TABLE messages ADD COLUMN clean_version INTEGER NOT NULL DEFAULT 1");
   db.exec("CREATE INDEX IF NOT EXISTS idx_messages_hash ON messages(content_hash)");
 
   const dealCols = columnsOf(db, "deals");
-  for (const col of ["wrapper", "vitola_group", "wrapper_group", "ends_text", "attrs_source", "image_url", "link_status", "link_checked_at", "link_url", "link_final_url", "link_title", "link_note"]) {
+  for (const col of ["wrapper", "vitola_group", "wrapper_group", "ends_text", "attrs_source", "image_url", "link_status", "link_checked_at", "link_url", "link_final_url", "link_title", "link_note", "product_key"]) {
     if (!dealCols.includes(col)) db.exec(`ALTER TABLE deals ADD COLUMN ${col} TEXT`);
   }
+  if (!dealCols.includes("hidden")) db.exec("ALTER TABLE deals ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0");
+  const userCols = columnsOf(db, "users");
+  if (!userCols.includes("email_mode")) db.exec("ALTER TABLE users ADD COLUMN email_mode TEXT NOT NULL DEFAULT 'instant' CHECK (email_mode IN ('instant','daily','off'))");
+  if (!userCols.includes("last_digest_on")) db.exec("ALTER TABLE users ADD COLUMN last_digest_on TEXT");
   const sql = (db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'deals'").get() as { sql: string }).sql;
   if (!sql.includes("'promo'") || /sale_price_cents\s+INTEGER\s+NOT NULL/i.test(sql)) rebuildDeals(db);
   db.exec(DEAL_INDEXES);
   const apiCols = columnsOf(db, "api_usage");
   if (!apiCols.includes("saved_calls")) db.exec("ALTER TABLE api_usage ADD COLUMN saved_calls INTEGER NOT NULL DEFAULT 0");
   upgradeDeals(db);
+  backfillProductKeys(db);
 }
 
 function rebuildDeals(db: DatabaseSync): void {

@@ -13,6 +13,8 @@ export const SESSION_DAYS = 30;
 const DAY = 86_400_000;
 const MAX_FAILURES = 5;
 const WINDOW_MS = 15 * 60_000;
+/** Failures allowed from one address per window, across all emails. Only applies when the caller's address is known. */
+const MAX_FAILURES_PER_IP = 20;
 
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 const normEmail = (e: string) => e.trim().toLowerCase();
@@ -62,12 +64,16 @@ let inFlight = 0;
  * Each attempt is recorded before the password is checked (and cleared on success), so
  * a burst of simultaneous guesses can't slip past the limit while earlier ones are still hashing.
  */
-export async function login(db: DatabaseSync, emailIn: string, password: string, now: Date): Promise<LoginResult> {
+export async function login(db: DatabaseSync, emailIn: string, password: string, now: Date, ip: string | null = null): Promise<LoginResult> {
   const email = normEmail(emailIn).slice(0, 254);
   if (recentFailures(db, email, now) >= MAX_FAILURES || inFlight >= MAX_CONCURRENT_LOGINS) return { ok: false, reason: "throttled" };
+  if (ip) {
+    const n = (db.prepare("SELECT COUNT(*) AS n FROM login_failures WHERE ip = ? AND at > ?").get(ip, now.getTime() - WINDOW_MS) as { n: number }).n;
+    if (n >= MAX_FAILURES_PER_IP) return { ok: false, reason: "throttled" };
+  }
 
   db.prepare("DELETE FROM login_failures WHERE at < ?").run(now.getTime() - WINDOW_MS);
-  db.prepare("INSERT INTO login_failures (email, at) VALUES (?, ?)").run(email, now.getTime());
+  db.prepare("INSERT INTO login_failures (email, at, ip) VALUES (?, ?, ?)").run(email, now.getTime(), ip);
 
   const row = db.prepare("SELECT id, password_hash FROM users WHERE email = ?").get(email) as { id: number; password_hash: string } | undefined;
   inFlight++;
@@ -103,4 +109,82 @@ export function userForToken(db: DatabaseSync, token: string | undefined, now: D
 
 export function endSession(db: DatabaseSync, token: string | undefined): void {
   if (token) db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(sha256(token));
+}
+
+export type EmailMode = "instant" | "daily" | "off";
+export const EMAIL_MODES: readonly EmailMode[] = ["instant", "daily", "off"];
+
+export function getEmailMode(db: DatabaseSync, userId: number): EmailMode {
+  const r = db.prepare("SELECT email_mode FROM users WHERE id = ?").get(userId) as { email_mode: EmailMode } | undefined;
+  return r?.email_mode ?? "instant";
+}
+
+export function setEmailMode(db: DatabaseSync, userId: number, mode: string): void {
+  if (!EMAIL_MODES.includes(mode as EmailMode)) throw new Error("Choose instant, daily or off.");
+  db.prepare("UPDATE users SET email_mode = ? WHERE id = ?").run(mode, userId);
+}
+
+export interface UserListing extends User {
+  created_at: string;
+  email_mode: EmailMode;
+  watches: number;
+  sessions: number;
+}
+
+export function listUsers(db: DatabaseSync): UserListing[] {
+  const rows = db
+    .prepare(
+      `SELECT u.id, u.email, u.name, u.is_admin, u.created_at, u.email_mode,
+         (SELECT COUNT(*) FROM watches w WHERE w.user_id = u.id) AS watches,
+         (SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.id) AS sessions
+       FROM users u ORDER BY u.created_at, u.id`,
+    )
+    .all() as unknown as (Omit<UserListing, "is_admin"> & { is_admin: number })[];
+  return rows.map((r) => ({ ...r, is_admin: !!r.is_admin }));
+}
+
+/** A readable one-time password: easy to read out or paste, never reused. */
+export function temporaryPassword(): string {
+  const alphabet = "abcdefghjkmnpqrstuvwxyz23456789";
+  const bytes = randomBytes(16);
+  const chars = Array.from(bytes, (b) => alphabet[b % alphabet.length]);
+  return `${chars.slice(0, 5).join("")}-${chars.slice(5, 10).join("")}-${chars.slice(10, 15).join("")}`;
+}
+
+/** Removes a user and everything of theirs (watches, alerts, sessions). Refuses to remove yourself or the last admin. */
+export function removeUser(db: DatabaseSync, actingUserId: number, userId: number): void {
+  if (actingUserId === userId) throw new Error("You can't remove your own account.");
+  const u = db.prepare("SELECT id, is_admin FROM users WHERE id = ?").get(userId) as { id: number; is_admin: number } | undefined;
+  if (!u) throw new Error("That user no longer exists.");
+  if (u.is_admin) {
+    const admins = (db.prepare("SELECT COUNT(*) AS n FROM users WHERE is_admin = 1").get() as { n: number }).n;
+    if (admins <= 1) throw new Error("There must be at least one admin.");
+  }
+  db.prepare("DELETE FROM users WHERE id = ?").run(userId);
+}
+
+/** Admin password reset: returns the new temporary password. Signs the user out everywhere. */
+export function resetPasswordById(db: DatabaseSync, userId: number): { email: string; password: string } {
+  const u = db.prepare("SELECT email FROM users WHERE id = ?").get(userId) as { email: string } | undefined;
+  if (!u) throw new Error("That user no longer exists.");
+  const password = temporaryPassword();
+  resetPassword(db, u.email, password);
+  return { email: u.email, password };
+}
+
+/**
+ * Lets a signed-in person set their own password. The current password must match, and wrong guesses
+ * count toward the same lockout as sign-in. Every session is ended; the caller starts a fresh one.
+ */
+export async function changePassword(db: DatabaseSync, userId: number, current: string, next: string, now: Date): Promise<{ token: string; expires: Date }> {
+  const row = db.prepare("SELECT email, password_hash FROM users WHERE id = ?").get(userId) as { email: string; password_hash: string } | undefined;
+  if (!row) throw new Error("That account no longer exists.");
+  if (recentFailures(db, row.email, now) >= MAX_FAILURES) throw new Error("Too many wrong attempts. Try again in a few minutes.");
+  const newHash = hashPassword(next); // throws if too short
+  db.prepare("INSERT INTO login_failures (email, at, ip) VALUES (?, ?, NULL)").run(row.email, now.getTime());
+  if (!(await verifyPasswordAsync(current.slice(0, 1024), row.password_hash))) throw new Error("The current password is wrong.");
+  db.prepare("DELETE FROM login_failures WHERE email = ?").run(row.email);
+  db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(newHash, userId);
+  db.prepare("DELETE FROM sessions WHERE user_id = ?").run(userId);
+  return startSession(db, userId, now);
 }

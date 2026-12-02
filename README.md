@@ -48,7 +48,8 @@ Open http://localhost:3000, log in, then go to **Senders** and press **Check inb
 |---|---|
 | `npm run poll` | Check the inbox once (fetch, extract, alert). Good for Task Scheduler / cron. |
 | `npm run mail:check` | Verify the Gmail connection and see recent messages. |
-| `npm run user:add` | Create a user. |
+| `npm run user:add` | Create a user from the command line (admins can also use the People page). |
+| `npm run backup` | Write today's database backup now. |
 | `npm test` / `npm run typecheck` | Tests / types. |
 
 Set `POLL_EVERY_MINUTES` to have the running server check automatically.
@@ -94,13 +95,30 @@ Set `POLL_EVERY_MINUTES` to have the running server check automatically.
 - SQLite runs in WAL mode with `synchronous=NORMAL`; `PRAGMA optimize` runs after each check. Old banner memory, sessions and email bodies are cleaned up automatically.
 - Link checks run for up to four different websites side by side, one request at a time per website.
 
+## Compare, price history and reports
+- **Compare** matches deals by brand, line and size. It is deliberately strict: a deal with no line or no size is never compared, so a "best price" is never a guess. Different wrappers of the same line are separate cigars.
+- The price line and "Lowest we've seen" badge on a deal use every price recorded for that cigar. The badge needs at least three earlier prices spanning a week or more.
+- Friends can use "Looks wrong?" on any deal. Open reports show on the admin's **Reports** page (with a count in the menu); a reported deal drops out of Compare until you close the report.
+
+## Backups and health
+- A backup of the database is written once a day to `data/backups` next to the database (set `BACKUP_DIR` to put it elsewhere, such as a synced folder) and the newest 7 are kept. They are ordinary SQLite files: to restore, stop the app and copy one over `app.db`.
+- If no inbox check has worked for 24 hours, admins are emailed (once a day, with the last error) and see a red banner in the app. The email uses the same Gmail login, so the banner is the backstop if that login is what broke.
+- Both run after every inbox check, whether it worked or not, so keep `POLL_EVERY_MINUTES` set or schedule `npm run poll`.
+
 ## Alerts
-On the Alerts page, add a watch (words to match, optionally a max price per cigar and/or a minimum discount). A watch fires only for **newly seen** deals, once per deal. You get an in-app alert and, unless `ALERT_EMAILS=off`, an email digest sent from the same Gmail account. (If your own account is the inbox address, you'll only get in-app alerts, to avoid a mail loop.)
+On the Alerts page, add a watch (words to match, optionally a max price per cigar and/or a minimum discount). A watch fires only for **newly seen** deals, once per deal. You get an in-app alert and, unless `ALERT_EMAILS=off`, an email digest sent from the same Gmail account. (If your own account is the inbox address, you'll only get in-app alerts, to avoid a mail loop.) Each person can pick instant emails, a daily digest or no email on the Account page.
 
 ## What has and hasn't been verified
 Verified with automated tests and a browser walkthrough using fake mail and a fake model: sender approval, authentication logic, extraction validation, dedupe, search/filters, alerts, accounts, and the UI.
 
 **Not yet verified against the real services** (needs your accounts): the live Gmail IMAP connection, the exact `Authentication-Results` headers Gmail attaches to real retailer mail, a live Claude API call, and how real retailer email layouts extract. Expect some tuning once real promos arrive; `npm run mail:check` and the "Failed to read" list on the Senders page are the starting points.
+
+## Sharing with a few friends
+- Run the production server (`npm run build`, then `npm start`), never `npm run dev`.
+- Put it behind HTTPS (a tunnel such as Cloudflare Tunnel or Tailscale Funnel), set `APP_BASE_URL` to that https address, and set `CLIENT_IP_HEADER` (`cf-connecting-ip` for Cloudflare).
+- Create each friend's account yourself on the **People** page (it shows a one-time temporary password to send them; they can change it on their Account page), or with `npm run user:add`. There is no open sign-up.
+- Deal links come from the promo inbox's newsletters and may carry tracking tokens tied to that inbox. Friends clicking them is harmless but visible to the retailer.
+- Friends with an account receive alert emails if `ALERT_EMAILS` is not off.
 
 ## Before making it public
 - Age gate (tobacco is 21+) and local legal review. Republishing retailers' promotions publicly has different considerations than personal use.

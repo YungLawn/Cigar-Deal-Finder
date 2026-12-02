@@ -93,3 +93,22 @@ test("resetting a password signs out old sessions, clears lockout, and rejects u
   assert.throws(() => resetPassword(db, "ghost@x.com", "a-brand-new-password"), /No user/);
   assert.throws(() => resetPassword(db, "a@x.com", "short"), /at least/);
 });
+
+test("per-address login limit: one address guessing many emails is stopped, others are not", async () => {
+  const db = openMemoryDb();
+  createUser(db, { email: "a@x.com", name: "A", password: PW }, NOW);
+  for (let i = 0; i < 20; i++) await login(db, `ghost${i}@x.com`, "wrong-password!", NOW, "203.0.113.9");
+  assert.deepEqual(await login(db, "a@x.com", PW, NOW, "203.0.113.9"), { ok: false, reason: "throttled" });
+  assert.ok((await login(db, "a@x.com", PW, NOW, "198.51.100.4")).ok, "a different address is unaffected");
+  assert.ok((await login(db, "a@x.com", PW, NOW)).ok, "no address known: only the per-email limit applies");
+});
+
+test("clientIp only trusts the configured header", async () => {
+  const { clientIp } = await import("../lib/config");
+  const h: Record<string, string> = { "x-forwarded-for": "1.2.3.4, 5.6.7.8", "cf-connecting-ip": "9.9.9.9" };
+  const get = (n: string) => h[n] ?? null;
+  assert.equal(clientIp(get, {}), null, "unset: ignore client-supplied headers");
+  assert.equal(clientIp(get, { CLIENT_IP_HEADER: "cf-connecting-ip" }), "9.9.9.9");
+  assert.equal(clientIp(get, { CLIENT_IP_HEADER: "X-Forwarded-For" }), "5.6.7.8", "last hop, added by our own proxy");
+  assert.equal(clientIp(() => "<script>", { CLIENT_IP_HEADER: "x" }), null);
+});

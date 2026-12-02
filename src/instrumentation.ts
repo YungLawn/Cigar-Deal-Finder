@@ -6,10 +6,19 @@ export async function register() {
 
   const { describePoll, runLivePoll } = await import("./ingest/live");
   const tick = async () => {
+    let lastError: string | null = null;
     try {
       console.log(`[poll] ${describePoll(await runLivePoll())}`);
     } catch (err) {
-      console.error("[poll] failed:", err instanceof Error ? err.message : err);
+      lastError = err instanceof Error ? err.message : String(err);
+      console.error("[poll] failed:", lastError);
+    }
+    try {
+      const [{ getDb }, { createSmtpSender }, { runHousekeeping }] = await Promise.all([import("./db"), import("./alerts/email"), import("./ops/maintenance")]);
+      const notes = await runHousekeeping(getDb(), createSmtpSender(), { lastError });
+      if (notes.length) console.log(`[ops] ${notes.join("; ")}`);
+    } catch (err) {
+      console.error("[ops] failed:", err instanceof Error ? err.message : err);
     }
   };
   setTimeout(tick, 10_000);

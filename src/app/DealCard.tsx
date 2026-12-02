@@ -1,0 +1,114 @@
+import Link from "next/link";
+import type { DealRow } from "@/deals/store";
+import type { PriceContext } from "@/deals/history";
+import { FLAG_REASONS } from "@/deals/flags";
+import { describeEnd } from "@/lib/ends";
+import { estimateEnd, type EndStats } from "@/deals/estimate";
+import { formatPrice } from "@/lib/format";
+import { flagDealAction, watchDealAction } from "./actions";
+import Sparkline from "./Sparkline";
+
+export interface CardProps {
+  d: DealRow;
+  now: Date;
+  stats: EndStats;
+  ctx?: PriceContext;
+  /** The viewer already has a watch for this cigar. */
+  watching: boolean;
+  /** The viewer has reported this deal and it's still waiting for review. */
+  reported: boolean;
+  /** Admin view: how many open reports this deal has. */
+  reports?: number;
+}
+
+export function PriceHistory({ ctx }: { ctx?: PriceContext }) {
+  if (!ctx) return null;
+  const badge =
+    ctx.low === "lowest" ? <span className="pill good" title={`Cheaper than all ${ctx.sightings - 1} earlier prices we've seen`}>Lowest we&apos;ve seen</span>
+    : ctx.low === "ties" ? <span className="pill good" title="Matches the lowest price we've seen">Ties the lowest</span>
+    : null;
+  if (!badge && ctx.series.length < 2) return null;
+  return (
+    <p className="history">
+      {badge}
+      <Sparkline series={ctx.series} />
+      {ctx.typical !== null && ctx.sightings > 2 && <span className="muted">usually {formatPrice(ctx.typical)} each</span>}
+    </p>
+  );
+}
+
+export function DealCard({ d, now, stats, ctx, watching, reported, reports }: CardProps) {
+  const end = describeEnd(d, now, undefined, undefined, estimateEnd(d, stats));
+  return (
+    <article className="deal">
+      <div className="deal-main">
+        <h3>{d.title}</h3>
+        <p className="muted">
+          {d.retailer}
+          {d.vitola_group ? ` · ${d.vitola_group}` : ""}
+          {d.wrapper_group ? ` · ${d.wrapper_group} wrapper${d.attrs_source === "reference" ? " (looked up)" : ""}` : ""}
+          {d.conditions ? ` · ${d.conditions}` : ""}
+        </p>
+        <p className={`ends ${end.tone}`}>
+          <strong>{end.label}</strong>
+          <span className="muted"> · {end.detail}</span>
+        </p>
+        {d.promo_code && <p>Code <code>{d.promo_code}</code></p>}
+        {d.kind === "promo" && !d.promo_code && <p className="muted">No code listed in the email{d.url ? "; the offer may apply only through its own link" : ""}</p>}
+        <PriceHistory ctx={ctx} />
+        <p className="actions">
+          {d.url && <a href={d.url} target="_blank" rel="noopener noreferrer nofollow">View at {d.retailer} ↗</a>}
+          {(d.link_status === "mismatch" || d.link_status === "dead") && (
+            <span className="pill warn" title={d.link_note ?? undefined}>{d.link_status === "dead" ? "Link broken" : "Link may be wrong"}</span>
+          )}
+          {d.kind === "cigar" && d.product_key && <Link href={`/compare?q=${encodeURIComponent(d.product_key.replace(/\|/g, " "))}&all=1`}>Compare prices</Link>}
+          {d.kind !== "accessory" && (
+            watching ? (
+              <span className="muted">Watching ✓</span>
+            ) : (
+              <form action={watchDealAction}>
+                <input type="hidden" name="id" value={d.id} />
+                <button className="linklike">Watch this</button>
+              </form>
+            )
+          )}
+          {reports ? <span className="pill warn">{reports} report{reports === 1 ? "" : "s"}</span> : null}
+        </p>
+        {reported ? (
+          <p className="muted small">You reported this. Thanks, it will be reviewed.</p>
+        ) : (
+          <details className="flag">
+            <summary>Looks wrong?</summary>
+            <form action={flagDealAction} className="row">
+              <input type="hidden" name="id" value={d.id} />
+              <label>What&apos;s wrong
+                <select name="reason" required defaultValue="">
+                  <option value="" disabled>Choose…</option>
+                  {Object.entries(FLAG_REASONS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                </select>
+              </label>
+              <label>Details (optional)<input name="note" maxLength={300} /></label>
+              <button className="primary">Report</button>
+            </form>
+          </details>
+        )}
+      </div>
+      <div className="price">
+        {d.sale_price_cents !== null ? (
+          <>
+            {d.discount_pct !== null && <span className="pill">{d.discount_pct}% off</span>}
+            <strong>{formatPrice(d.sale_price_cents)}</strong>
+          </>
+        ) : (
+          <>
+            <strong>{d.discount_pct}% off</strong>
+            <span className="muted">no price listed</span>
+          </>
+        )}
+        {d.pack_label && <span className="muted">{d.pack_label}</span>}
+        {d.unit_price_cents !== null && <span className="unit">{formatPrice(d.unit_price_cents)} each</span>}
+        {d.original_price_cents !== null && <s className="muted">{formatPrice(d.original_price_cents)}</s>}
+      </div>
+    </article>
+  );
+}

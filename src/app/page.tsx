@@ -2,67 +2,23 @@ import Link from "next/link";
 import { requireUser } from "@/auth/session";
 import { getDb } from "@/db";
 import { listBrands, listFacets, listRetailers, searchDeals, type DealRow, type DealSort } from "@/deals/store";
-import { describeEnd } from "@/lib/ends";
-import { estimateEnd, loadEndStats, type EndStats } from "@/deals/estimate";
+import { loadEndStats } from "@/deals/estimate";
 import AutoSubmitSelect from "./AutoSubmitSelect";
-import { formatPrice } from "@/lib/format";
+import { DealCard } from "./DealCard";
+import { loadHistory, priceContext } from "@/deals/history";
+import { unitCents, watchQueryFor } from "@/deals/product";
+import { listWatches } from "@/alerts/engine";
+import { userOpenFlags } from "@/deals/flags";
 import { tokenize } from "@/lib/text";
 
-type Params = { q?: string; retailer?: string; brand?: string; kind?: string; vitola?: string; wrapper?: string; max?: string; discount?: string; sort?: string; ended?: string; soon?: string; clean?: string };
+type Params = { q?: string; retailer?: string; brand?: string; kind?: string; vitola?: string; wrapper?: string; max?: string; discount?: string; sort?: string; ended?: string; soon?: string; clean?: string; flagerror?: string };
 
 const KINDS = ["cigar", "sampler", "accessory", "promo", "other"] as const;
 const KIND_LABEL: Record<(typeof KINDS)[number], string> = { cigar: "cigar", sampler: "sampler", accessory: "accessory", promo: "store-wide promo", other: "other" };
 const num = (s?: string) => (s && Number.isFinite(Number(s)) && Number(s) > 0 ? Number(s) : undefined);
 
-function Deal({ d, now, stats }: { d: DealRow; now: Date; stats: EndStats }) {
-  const end = describeEnd(d, now, undefined, undefined, estimateEnd(d, stats));
-  const watchQuery = tokenize([d.brand, d.line, d.vitola].filter(Boolean).join(" ") || d.title).join(" ");
-  return (
-    <article className="deal">
-      <div>
-        <h3>{d.title}</h3>
-        <p className="muted">
-          {d.retailer}
-          {d.vitola_group ? ` · ${d.vitola_group}` : ""}
-          {d.wrapper_group ? ` · ${d.wrapper_group} wrapper${d.attrs_source === "reference" ? " (looked up)" : ""}` : ""}
-          {d.conditions ? ` · ${d.conditions}` : ""}
-        </p>
-        <p className={`ends ${end.tone}`}>
-          <strong>{end.label}</strong>
-          <span className="muted"> · {end.detail}</span>
-        </p>
-        {d.promo_code && <p>Code <code>{d.promo_code}</code></p>}
-        {d.kind === "promo" && !d.promo_code && <p className="muted">No code listed in the email{d.url ? "; the offer may apply only through its own link" : ""}</p>}
-        <p className="actions">
-          {d.url && <a href={d.url} target="_blank" rel="noopener noreferrer nofollow">View at {d.retailer} ↗</a>}
-          {(d.link_status === "mismatch" || d.link_status === "dead") && (
-            <span className="pill warn" title={d.link_note ?? undefined}>{d.link_status === "dead" ? "Link broken" : "Link may be wrong"}</span>
-          )}
-          <Link href={`/alerts?q=${encodeURIComponent(watchQuery)}`}>Watch for this</Link>
-        </p>
-      </div>
-      <div className="price">
-        {d.sale_price_cents !== null ? (
-          <>
-            {d.discount_pct !== null && <span className="pill">{d.discount_pct}% off</span>}
-            <strong>{formatPrice(d.sale_price_cents)}</strong>
-          </>
-        ) : (
-          <>
-            <strong>{d.discount_pct}% off</strong>
-            <span className="muted">no price listed</span>
-          </>
-        )}
-        {d.pack_label && <span className="muted">{d.pack_label}</span>}
-        {d.unit_price_cents !== null && <span className="unit">{formatPrice(d.unit_price_cents)} each</span>}
-        {d.original_price_cents !== null && <s className="muted">{formatPrice(d.original_price_cents)}</s>}
-      </div>
-    </article>
-  );
-}
-
 export default async function Deals({ searchParams }: { searchParams: Promise<Params> }) {
-  await requireUser();
+  const user = await requireUser();
   const p = await searchParams;
   const db = getDb();
   const maxDollars = num(p.max);
@@ -91,6 +47,12 @@ export default async function Deals({ searchParams }: { searchParams: Promise<Pa
     sort: (["newest", "unit", "discount", "ending"].includes(p.sort ?? "") ? p.sort : "newest") as DealSort,
     limit: 200,
   });
+  const history = loadHistory(db, deals.map((d) => d.product_key).filter((k): k is string => !!k));
+  const watched = new Set(listWatches(db, user.id).map((w) => w.query));
+  const reportedByMe = userOpenFlags(db, user.id);
+  const openReports = user.is_admin
+    ? new Map((db.prepare("SELECT deal_id, COUNT(*) AS n FROM deal_flags WHERE resolved_at IS NULL GROUP BY deal_id").all() as unknown as { deal_id: number; n: number }[]).map((r) => [r.deal_id, r.n]))
+    : new Map<number, number>();
   const retailers = listRetailers(db);
   const total = (db.prepare("SELECT COUNT(*) n FROM deals").get() as { n: number }).n;
   const filtered = !!(p.q || p.retailer || brand || p.kind || p.max || p.discount || p.ended || p.soon || p.clean || vitola || wrapper);
@@ -137,6 +99,7 @@ export default async function Deals({ searchParams }: { searchParams: Promise<Pa
         <button className="primary">Search</button>
       </form>
 
+      {p.flagerror && <p className="error">{p.flagerror}</p>}
       {p.q && (
         <p className="muted">
           <Link href={`/alerts?q=${encodeURIComponent(tokenize(p.q).join(" "))}`}>Alert me when “{p.q}” goes on sale →</Link>
@@ -156,7 +119,18 @@ export default async function Deals({ searchParams }: { searchParams: Promise<Pa
       ) : (
         <>
           <p className="muted">{deals.length} deal{deals.length === 1 ? "" : "s"}</p>
-          {deals.map((d) => <Deal key={d.id} d={d} now={now} stats={stats} />)}
+          {deals.map((d) => (
+            <DealCard
+              key={d.id}
+              d={d}
+              now={now}
+              stats={stats}
+              ctx={d.product_key ? priceContext({ id: d.id, wrapper_group: d.wrapper_group, unit: unitCents(d) }, history.get(d.product_key) ?? []) : undefined}
+              watching={watched.has(watchQueryFor(d))}
+              reported={reportedByMe.has(d.id)}
+              reports={openReports.get(d.id)}
+            />
+          ))}
         </>
       )}
     </>

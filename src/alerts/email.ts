@@ -5,6 +5,7 @@ import { APP_NAME } from "../lib/brand";
 import type { DealRow } from "../deals/store";
 import { describeEnd } from "../lib/ends";
 import { estimateEnd, loadEndStats, type EndStats } from "../deals/estimate";
+import { appTimeZone, localDate } from "../lib/dates";
 
 export interface Outgoing {
   to: string;
@@ -51,37 +52,46 @@ export function describeDeal(d: DealRow, stats?: EndStats): string {
 export async function sendAlertDigests(
   db: DatabaseSync,
   send: SendFn,
-  opts: { inboxAddress?: string; baseUrl?: string; now: Date },
+  opts: { inboxAddress?: string; baseUrl?: string; now: Date; digestHour?: number },
 ): Promise<{ sent: number; failed: number }> {
   const rows = db
     .prepare(
-      `SELECT a.id AS alert_id, u.id AS user_id, u.email, w.label, d.*
+      `SELECT a.id AS alert_id, u.id AS user_id, u.email, u.email_mode, u.last_digest_on, w.label, d.*
        FROM alerts a JOIN watches w ON w.id = a.watch_id JOIN users u ON u.id = w.user_id JOIN deals d ON d.id = a.deal_id
        WHERE a.emailed_at IS NULL ORDER BY u.id, a.id`,
     )
-    .all() as unknown as (DealRow & { alert_id: number; user_id: number; email: string; label: string })[];
+    .all() as unknown as (DealRow & { alert_id: number; user_id: number; email: string; email_mode: string; last_digest_on: string | null; label: string })[];
 
   const stats = loadEndStats(db, opts.now);
   const byUser = new Map<number, typeof rows>();
   for (const r of rows) byUser.set(r.user_id, [...(byUser.get(r.user_id) ?? []), r]);
 
   const mark = db.prepare("UPDATE alerts SET emailed_at = ? WHERE id = ?");
+  const today = localDate(opts.now);
+  // Hour of day in the app's timezone, so "daily at 8" means 8 where the user is.
+  const hourNow = Number(new Intl.DateTimeFormat("en-US", { timeZone: appTimeZone(), hour: "2-digit", hourCycle: "h23" }).format(opts.now));
+  const digestHour = opts.digestHour ?? 8;
   const result = { sent: 0, failed: 0 };
   for (const items of byUser.values()) {
     const to = items[0].email;
-    if (opts.inboxAddress && to.toLowerCase() === opts.inboxAddress.toLowerCase()) {
-      for (const i of items) mark.run(opts.now.toISOString(), i.alert_id); // in-app only
+    const mode = items[0].email_mode;
+    // "off" and the inbox's own address are in-app only; marking them emailed keeps them from piling up.
+    if (mode === "off" || (opts.inboxAddress && to.toLowerCase() === opts.inboxAddress.toLowerCase())) {
+      for (const i of items) mark.run(opts.now.toISOString(), i.alert_id);
       continue;
     }
+    if (mode === "daily" && (items[0].last_digest_on === today || hourNow < digestHour)) continue; // wait for the morning digest
     const body = items.map((i) => `[${i.label}] ${describeDeal(i, stats)}`).join("\n\n");
-    const link = opts.baseUrl ? `\n\nSee all alerts: ${opts.baseUrl.replace(/\/$/, "")}/alerts` : "";
+    const base = opts.baseUrl ? opts.baseUrl.replace(/\/$/, "") : "";
+    const link = base ? `\n\nSee all alerts: ${base}/alerts\nChange how you get these emails: ${base}/account` : "";
     try {
       await send({
         to,
-        subject: `${APP_NAME}: ${items.length} new deal${items.length === 1 ? "" : "s"} you're watching`,
+        subject: `${APP_NAME}: ${items.length} ${mode === "daily" ? "deal" : "new deal"}${items.length === 1 ? "" : "s"} you're watching${mode === "daily" ? " (daily digest)" : ""}`,
         text: body + link,
       });
       for (const i of items) mark.run(opts.now.toISOString(), i.alert_id);
+      if (mode === "daily") db.prepare("UPDATE users SET last_digest_on = ? WHERE id = ?").run(today, items[0].user_id);
       result.sent++;
     } catch {
       result.failed++;

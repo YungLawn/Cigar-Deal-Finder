@@ -4,6 +4,7 @@ import { coreTokens, stem, tokenize } from "../lib/text";
 import type { ExtractedDeal } from "../extract/schema";
 import { addDays, localDate } from "../lib/dates";
 import { vitolaGroup, wrapperGroup } from "./attributes";
+import { productKeyFor } from "./product";
 
 export interface DealRow {
   id: number;
@@ -40,6 +41,10 @@ export interface DealRow {
   link_note: string | null;
   link_title: string | null;
   link_final_url: string | null;
+  /** Brand, line and vitola, normalized; null when the deal can't be matched to a specific cigar. */
+  product_key: string | null;
+  /** 1 when an admin removed the deal after it was reported wrong. */
+  hidden: number;
 }
 
 /** Deals with no stated end date are treated as over this long after we last saw them. */
@@ -124,9 +129,11 @@ export function upsertDeals(db: DatabaseSync, messageRowId: number, retailer: st
   const insert = db.prepare(
     `INSERT INTO deals (retailer, message_id, title, brand, line, vitola, kind, pack_label, pack_size,
        sale_price_cents, original_price_cents, unit_price_cents, discount_pct, promo_code, conditions,
-       expires_at, url, search_text, dedupe_key, first_seen_at, last_seen_at, wrapper, vitola_group, wrapper_group, ends_text, image_url)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+       expires_at, url, search_text, dedupe_key, first_seen_at, last_seen_at, wrapper, vitola_group, wrapper_group, ends_text, image_url, product_key)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
   );
+  const rekey = db.prepare("SELECT kind, brand, line, vitola, vitola_group FROM deals WHERE id = ?");
+  const setKey = db.prepare("UPDATE deals SET product_key = ? WHERE id = ?");
 
   const out: UpsertResult = { newIds: [], updated: 0 };
   for (const d of deals) {
@@ -146,6 +153,8 @@ export function upsertDeals(db: DatabaseSync, messageRowId: number, retailer: st
           d.brand ?? null, d.line ?? null, d.vitola ?? null, d.wrapper ?? null, vg, wg,
           searchTextFor(retailer, { ...d, vitolaGroup: vg, wrapperGroup: wg }), key, match.id,
         );
+        // The merge may have filled in a brand, line or vitola, so the product match can change.
+        setKey.run(productKeyFor(rekey.get(match.id) as unknown as Parameters<typeof productKeyFor>[0]), match.id);
       }
     }
     if (existing) {
@@ -161,6 +170,7 @@ export function upsertDeals(db: DatabaseSync, messageRowId: number, retailer: st
       d.unitPriceCents ?? null, d.discountPct ?? null, d.promoCode ?? null, d.conditions ?? null,
       d.expiresAt ?? null, d.url ?? null, searchTextFor(retailer, { ...d, vitolaGroup: vg, wrapperGroup: wg }), key, ts, ts,
       d.wrapper ?? null, vg, wg, d.endsText ?? null, d.imageUrl ?? null,
+      productKeyFor({ kind: d.kind, brand: d.brand ?? null, line: d.line ?? null, vitola: d.vitola ?? null, vitola_group: vg }),
     );
     out.newIds.push(Number(r.lastInsertRowid));
   }
@@ -199,7 +209,7 @@ export function isActive(d: Pick<DealRow, "expires_at" | "last_seen_at">, now: D
 
 export function searchDeals(db: DatabaseSync, f: DealFilters = {}): DealRow[] {
   const now = f.now ?? new Date();
-  const where: string[] = [];
+  const where: string[] = ["hidden = 0"];
   const args: (string | number)[] = [];
 
   for (const tok of tokenize((f.q ?? "").slice(0, 100)).slice(0, 8)) {
@@ -243,7 +253,7 @@ export interface Facet {
 
 /** The vitolas and wrappers that actually appear in current cigar deals, for the filter dropdowns. */
 export function listFacets(db: DatabaseSync, now: Date = new Date()): { vitolas: Facet[]; wrappers: Facet[] } {
-  const active = "kind = 'cigar' AND ((expires_at IS NOT NULL AND expires_at >= ?) OR (expires_at IS NULL AND last_seen_at >= ?))";
+  const active = "kind = 'cigar' AND hidden = 0 AND ((expires_at IS NOT NULL AND expires_at >= ?) OR (expires_at IS NULL AND last_seen_at >= ?))";
   const args = [localDate(now), new Date(now.getTime() - STALE_AFTER_DAYS * DAY).toISOString()];
   const q = (col: string) =>
     db.prepare(`SELECT ${col} AS name, COUNT(*) AS count FROM deals WHERE ${active} AND ${col} IS NOT NULL GROUP BY ${col} ORDER BY count DESC, name`).all(...args) as unknown as Facet[];
@@ -252,7 +262,7 @@ export function listFacets(db: DatabaseSync, now: Date = new Date()): { vitolas:
 
 /** Brands that appear in current deals (any type), spelled the way they most often appear. */
 export function listBrands(db: DatabaseSync, now: Date = new Date()): Facet[] {
-  const active = "((expires_at IS NOT NULL AND expires_at >= ?) OR (expires_at IS NULL AND last_seen_at >= ?))";
+  const active = "hidden = 0 AND ((expires_at IS NOT NULL AND expires_at >= ?) OR (expires_at IS NULL AND last_seen_at >= ?))";
   const args = [localDate(now), new Date(now.getTime() - STALE_AFTER_DAYS * DAY).toISOString()];
   const rows = db
     .prepare(`SELECT brand AS name, COUNT(*) AS count FROM deals WHERE brand IS NOT NULL AND brand != '' AND ${active} GROUP BY brand`)
