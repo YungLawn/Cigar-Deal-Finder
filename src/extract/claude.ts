@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { PermanentExtractionError } from "./errors";
 import { DEAL_TOOL, DEAL_TOOL_NAME } from "./schema";
 
 /** An image to show the model, with its number in the email's [IMGn] markers. */
@@ -61,7 +62,7 @@ export function createClaudeToolInput(opts: { apiKey?: string; model?: string; o
     }
 
     opts.onUsage?.({ input: res.usage?.input_tokens ?? 0, output: res.usage?.output_tokens ?? 0, images: images.length });
-    if (res.stop_reason === "max_tokens") throw new Error("The model's answer was cut off (too many deals in one email).");
+    if (res.stop_reason === "max_tokens") throw new PermanentExtractionError("The model's answer was cut off (too many deals in one email).");
     const block = res.content.find((b) => b.type === "tool_use" && b.name === DEAL_TOOL_NAME);
     if (!block || block.type !== "tool_use") throw new Error("The model did not return a deals list.");
     return block.input;

@@ -3,7 +3,8 @@ import { getDb, getState } from "@/db";
 import { guessRetailerName, registrableGuess } from "@/mail/senders";
 import { loadEndStats } from "@/deals/estimate";
 import { referenceStats } from "@/reference/store";
-import { recentUsage } from "@/ingest/usage";
+import { recentUsage, tokensToday } from "@/ingest/usage";
+import { dailyTokenBudget } from "@/lib/config";
 import {
   approveSenderAction, blockSenderAction, checkNowAction, recheckLinksAction, rereadSkippedAction, retryMessageAction, unblockSenderAction,
 } from "../actions";
@@ -37,6 +38,10 @@ export default async function Senders({ searchParams }: { searchParams: Promise<
     .prepare("SELECT id, retailer, title, url, link_status, link_note FROM deals WHERE link_status IN ('mismatch', 'dead') ORDER BY last_seen_at DESC LIMIT 30")
     .all() as unknown as { id: number; retailer: string; title: string; url: string; link_status: string; link_note: string }[];
   const linkError = getState(db, "link_check_error");
+  const halt = getState(db, "model_halt");
+  const [haltAt, ...haltRest] = (halt ?? "").split("|");
+  const budget = dailyTokenBudget();
+  const usedToday = tokensToday(db);
 
   const pendingDomains = new Set(senders.filter((s) => s.status === "pending").map((s) => s.domain));
   const decided = senders.filter((s) => s.status !== "pending");
@@ -154,11 +159,18 @@ export default async function Senders({ searchParams }: { searchParams: Promise<
       <section>
         <h2>Model usage</h2>
         <div className="panel">
+          {halt && <p className="error">Reading was stopped at the check on {new Date(haltAt).toLocaleString()}: {haltRest.join("|")} Fix this, then press “Check now”; no emails were lost.</p>}
+          {budget !== null && (
+            <p>
+              Today: {usedToday.toLocaleString()} of {budget.toLocaleString()} tokens
+              {usedToday >= budget ? " — the daily budget is used up; new emails wait until tomorrow." : "."}
+            </p>
+          )}
           {usage.length === 0 ? (
             <p className="muted">No emails have been read by the model yet.</p>
           ) : (
             <table className="mini">
-              <thead><tr><th>Day (UTC)</th><th>Model calls</th><th>Avoided</th><th>Input tokens</th><th>Output tokens</th><th>Images</th></tr></thead>
+              <thead><tr><th>Day</th><th>Model calls</th><th>Avoided</th><th>Input tokens</th><th>Output tokens</th><th>Images</th></tr></thead>
               <tbody>
                 {usage.map((u) => (
                   <tr key={u.day}><td>{u.day}</td><td>{u.calls}</td><td>{u.saved_calls}</td><td>{u.input_tokens.toLocaleString()}</td><td>{u.output_tokens.toLocaleString()}</td><td>{u.images}</td></tr>

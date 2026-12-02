@@ -1,13 +1,13 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { ToolInputFn } from "../extract/claude";
 import { extractDeals, hasOffer } from "../extract";
-import { recordSaved } from "./usage";
+import { classifyFailure, accountProblem, MAX_ATTEMPTS_BY_KIND } from "../extract/errors";
+import { recordSaved, tokensToday } from "./usage";
 import { isPersonalizedImage } from "../mail/clean";
 import { upsertDeals } from "../deals/store";
 import { guessRetailerName, resolveSender } from "../mail/senders";
 import { tx } from "../db";
 
-export const MAX_ATTEMPTS = 3;
 /** Cost guard: at most this many model calls per poll; the rest wait for the next poll. */
 export const DEFAULT_MAX_MODEL_CALLS = 25;
 const DAY = 86_400_000;
@@ -37,6 +37,12 @@ export interface ProcessSummary {
   saved: number;
   /** Approved mail left for the next poll because the per-poll model-call limit was reached. */
   deferred: number;
+  /** Model calls attempted this run. */
+  modelCalls: number;
+  /** Set when the run stopped early and why (a bad key or empty account, or the service being down). */
+  halted?: string;
+  /** True when emails were left for tomorrow because the daily token budget was used up. */
+  budgetReached?: boolean;
   failed: number;
   retrying: number;
   newDealIds: number[];
@@ -45,20 +51,24 @@ export interface ProcessSummary {
 /**
  * Handles every message in status 'new'. Unknown senders stay 'new' until an admin
  * decides; blocked or unauthenticated mail is quarantined and its body dropped.
- * A model failure is retried on later polls, then the message is marked failed.
+ * A failed model call is handled by what went wrong (see classifyFailure): temporary trouble is
+ * retried on later polls, a permanent failure isn't retried, and a problem with the account or key
+ * stops the run and leaves the email alone.
  */
 export async function processNewMessages(
   db: DatabaseSync,
   callModel: ToolInputFn,
   now: Date,
   maxModelCalls: number = DEFAULT_MAX_MODEL_CALLS,
+  /** Stop reading new emails once today's model use (input + output tokens) reaches this; the rest wait. */
+  dailyTokenBudget: number | null = null,
 ): Promise<ProcessSummary> {
   let calls = 0;
   const counted: ToolInputFn = (system, user, images) => {
     calls++;
     return callModel(system, user, images);
   };
-  const s: ProcessSummary = { extracted: 0, skipped: 0, quarantined: 0, waitingForApproval: 0, saved: 0, deferred: 0, failed: 0, retrying: 0, newDealIds: [] };
+  const s: ProcessSummary = { extracted: 0, skipped: 0, quarantined: 0, waitingForApproval: 0, saved: 0, deferred: 0, modelCalls: 0, failed: 0, retrying: 0, newDealIds: [] };
   const rows = db.prepare("SELECT id, sender_domain, subject, received_at, auth_ok, attempts, text_body, links_json, images_json, content_hash FROM messages WHERE status = 'new' ORDER BY id").all() as unknown as MessageRow[];
   const done = db.prepare("UPDATE messages SET status = ?, detail = ?, processed_at = ?, text_body = ?, links_json = ? WHERE id = ?");
   const twinOf = db.prepare("SELECT id FROM messages WHERE content_hash = ? AND id != ? AND status = 'extracted' ORDER BY id LIMIT 1");
@@ -71,6 +81,7 @@ export async function processNewMessages(
   );
   const memoryCutoff = new Date(now.getTime() - IMAGE_MEMORY_DAYS * DAY).toISOString();
 
+  let transientStreak = 0;
   for (const m of rows) {
     const verdict = resolveSender(db, m.sender_domain, now);
     if (verdict.status === "pending") {
@@ -114,6 +125,11 @@ export async function processNewMessages(
       s.deferred++;
       continue;
     }
+    if (dailyTokenBudget !== null && tokensToday(db, now) >= dailyTokenBudget) {
+      s.deferred++;
+      s.budgetReached = true;
+      continue;
+    }
     const retailer = verdict.retailer ?? guessRetailerName(m.sender_domain);
     try {
       const result = await extractDeals(counted, {
@@ -134,18 +150,32 @@ export async function processNewMessages(
         done.run(status, detail.slice(0, 500), now.toISOString(), m.text_body, m.links_json, m.id);
         status === "extracted" ? s.extracted++ : s.skipped++;
       });
+      transientStreak = 0;
     } catch (err) {
+      const kind = classifyFailure(err);
+      if (kind === "account") {
+        // Not this email's fault: leave it as it was (no attempt used) and stop spending on calls that will all fail.
+        s.halted = accountProblem(err);
+        break;
+      }
       const attempts = m.attempts + 1;
       const msg = (err instanceof Error ? err.message : String(err)).slice(0, 500);
-      if (attempts >= MAX_ATTEMPTS) {
+      if (attempts >= MAX_ATTEMPTS_BY_KIND[kind]) {
         db.prepare("UPDATE messages SET status = 'failed', detail = ?, attempts = ?, processed_at = ? WHERE id = ?").run(msg, attempts, now.toISOString(), m.id);
         s.failed++;
       } else {
         db.prepare("UPDATE messages SET detail = ?, attempts = ? WHERE id = ?").run(msg, attempts, m.id);
         s.retrying++;
       }
+      // Two temporary failures in a row means the service is struggling; stop instead of hammering it.
+      transientStreak = kind === "transient" ? transientStreak + 1 : 0;
+      if (transientStreak >= 2) {
+        s.halted = "Anthropic is temporarily unavailable; the rest will be tried at the next check.";
+        break;
+      }
     }
   }
+  s.modelCalls = calls;
   recordSaved(db, s.saved, now);
   return s;
 }

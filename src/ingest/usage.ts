@@ -1,7 +1,9 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { Usage } from "../extract/claude";
+import { appTimeZone, localDate } from "../lib/dates";
 
-const day = (now: Date) => now.toISOString().slice(0, 10);
+/** Usage is tallied by calendar day in the app's timezone (APP_TIMEZONE), so "today" matches the user's day. */
+const day = (now: Date) => localDate(now, appTimeZone());
 
 /** Adds one model call's token counts to today's total. */
 export function recordUsage(db: DatabaseSync, u: Usage, now: Date = new Date()): void {
@@ -29,4 +31,10 @@ export interface UsageDay {
 
 export function recentUsage(db: DatabaseSync, days = 7): UsageDay[] {
   return db.prepare("SELECT * FROM api_usage ORDER BY day DESC LIMIT ?").all(days) as unknown as UsageDay[];
+}
+
+/** Input plus output tokens the model has used so far today. */
+export function tokensToday(db: DatabaseSync, now: Date = new Date()): number {
+  const r = db.prepare("SELECT input_tokens + output_tokens AS t FROM api_usage WHERE day = ?").get(day(now)) as { t: number } | undefined;
+  return r?.t ?? 0;
 }

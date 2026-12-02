@@ -23,3 +23,9 @@ export function cookieSecure(env: Record<string, string | undefined> = process.e
   if (env.COOKIE_SECURE === "false") return false;
   return /^https:\/\//i.test(env.APP_BASE_URL ?? "");
 }
+
+/** DAILY_TOKEN_BUDGET: the most model tokens (input + output) to spend per day, or null for no limit. */
+export function dailyTokenBudget(env: Record<string, string | undefined> = process.env): number | null {
+  const n = Number(env.DAILY_TOKEN_BUDGET);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : null;
+}

@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.2 — Ready for a few friends (2026-12-02)
+- Login attempts are now also limited per visitor address (20 failures / 15 min), on top of the per-email limit. Needs `CLIENT_IP_HEADER` when the app is behind a proxy or tunnel; unset, behaviour is unchanged.
+- Pages ask search engines not to index them (`X-Robots-Tag`, `robots.txt`).
+- Checked: watches and alerts are scoped to their owner on every read and write; Senders and all inbox actions are admin-only.
+- Measured on a production build with 20,000 deals: pages 0.1 s, 20 simultaneous visitors all served within 2 s.
+
+## 1.0.1 — Lower model spend (2026-12-01)
+- Failures are no longer all retried three times at full price: temporary ones retry (up to 6 times, pausing after two in a row), a cut-off answer is not retried, an odd answer gets one more try.
+- A bad API key, wrong model name or empty account now stops the check and leaves emails untouched (they used to be marked failed); the Senders page shows why.
+- New `DAILY_TOKEN_BUDGET` hard limit; usage is now counted per local day instead of UTC.
+- Web lookups of wrappers are now off unless `REFERENCE_LOOKUP=on` (they were on by default). Saved answers are still used.
+
 ## 1.0.0 — Smoke Signal (2026-12-01)
 
 First stable version, and the new name (previously "Cheap Cigars").

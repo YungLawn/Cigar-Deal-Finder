@@ -25,6 +25,8 @@ export interface PollDeps {
   maxLookups?: number;
   /** Cost guard, see DEFAULT_MAX_MODEL_CALLS. */
   maxModelCalls?: number;
+  /** Most model tokens (input + output) to use per day; omit for no limit. */
+  dailyTokenBudget?: number | null;
   /** Opens each new deal link to confirm it goes where the deal says; omit or null to skip. */
   linkCheck?: { fetchFn?: FetchFn; max?: number; hostDelayMs?: number; sleep?: (ms: number) => Promise<void> } | null;
   now?: Date;
@@ -91,7 +93,10 @@ export async function runPoll(deps: PollDeps): Promise<PollResult> {
       setState(db, "imap_last_uid", String(maxUid));
     });
 
-    const process = await processNewMessages(db, deps.callModel, now, deps.maxModelCalls);
+    const process = await processNewMessages(db, deps.callModel, now, deps.maxModelCalls, deps.dailyTokenBudget ?? null);
+    // A stopped run is shown on the Senders page until a later run reads mail successfully.
+    if (process.halted) setState(db, "model_halt", `${now.toISOString()}|${process.halted}`);
+    else if (process.modelCalls > 0) db.prepare("DELETE FROM state WHERE key = 'model_halt'").run();
     // Wrappers first, so alerts can match on them.
     const enrich = await enrichFromReference(db, deps.lookup ?? null, now, deps.maxLookups);
     if (enrich.error) setState(db, "enrich_error", `${now.toISOString()} ${enrich.error}`);

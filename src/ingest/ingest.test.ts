@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { openMemoryDb, getState } from "../db";
 import { runPoll } from "./run";
 import { retryMessage } from "./process";
+import { PermanentExtractionError } from "../extract/errors";
 import { approveSender, blockSender } from "../mail/senders";
 import { addWatch, unreadCount } from "../alerts/engine";
 import { searchDeals } from "../deals/store";
@@ -99,25 +100,104 @@ test("blocked senders and failed authentication are quarantined without a model 
   assert.equal(bodies.n, 0, "quarantined bodies are dropped");
 });
 
-test("model failures retry, then mark failed; admin can retry", async () => {
+class HttpError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+  }
+}
+
+test("temporary model failures retry up to six times, then mark failed; admin can retry", async () => {
   const db = setup();
   approveSender(db, "shop.example", "Shop", NOW);
   const src = source([mail()]);
   const boom = async () => {
-    throw new Error("API overloaded");
+    throw new HttpError(529, "API overloaded");
   };
   const r1 = await runPoll({ db, source: src, callModel: boom, now: NOW });
   assert.ok(!r1.busy && r1.process.retrying === 1);
-  await runPoll({ db, source: src, callModel: boom, now: NOW });
-  const r3 = await runPoll({ db, source: src, callModel: boom, now: NOW });
-  assert.ok(!r3.busy && r3.process.failed === 1);
+  for (let i = 0; i < 4; i++) await runPoll({ db, source: src, callModel: boom, now: NOW });
+  const r6 = await runPoll({ db, source: src, callModel: boom, now: NOW });
+  assert.ok(!r6.busy && r6.process.failed === 1);
   const row = db.prepare("SELECT id, status, detail, attempts FROM messages").get() as any;
-  assert.deepEqual([row.status, row.detail, row.attempts], ["failed", "API overloaded", 3]);
+  assert.deepEqual([row.status, row.detail, row.attempts], ["failed", "API overloaded", 6]);
 
   retryMessage(db, row.id);
   const calls = { n: 0 };
-  const r4 = await runPoll({ db, source: src, callModel: modelReturning(calls), now: NOW });
-  assert.ok(!r4.busy && r4.process.extracted === 1);
+  const r7 = await runPoll({ db, source: src, callModel: modelReturning(calls), now: NOW });
+  assert.ok(!r7.busy && r7.process.extracted === 1);
+});
+
+test("a cut-off answer is not retried; an odd answer gets one more try", async () => {
+  const db = setup();
+  approveSender(db, "shop.example", "Shop", NOW);
+  const src = source([mail({ subject: "Huge sale" }), mail({ subject: "Odd one", html: '<p>Padron 1964 Torpedo only $17.50 <a href="https://shop.example/padron">Buy</a></p>' })]);
+  let n = 0;
+  const callModel = async () => {
+    n++;
+    if (n === 1) throw new PermanentExtractionError("The model's answer was cut off (too many deals in one email).");
+    throw new Error("The model did not return a deals list.");
+  };
+  const r1 = await runPoll({ db, source: src, callModel, now: NOW });
+  assert.ok(!r1.busy && r1.process.failed === 1 && r1.process.retrying === 1);
+  const r2 = await runPoll({ db, source: src, callModel, now: NOW });
+  assert.ok(!r2.busy && r2.process.failed === 1, "the odd one fails on its second try");
+  assert.equal(n, 3, "three calls in total, not six");
+});
+
+test("an account problem stops the check, leaves every email untouched, and shows why", async () => {
+  const db = setup();
+  approveSender(db, "shop.example", "Shop", NOW);
+  const src = source([mail(), mail({ subject: "Another" })]);
+  let n = 0;
+  const callModel = async () => {
+    n++;
+    throw new HttpError(400, "Your credit balance is too low to access the Anthropic API.");
+  };
+  const r = await runPoll({ db, source: src, callModel, now: NOW });
+  assert.ok(!r.busy);
+  assert.equal(n, 1, "stopped after the first call");
+  assert.match(r.process.halted ?? "", /credit or billing/);
+  assert.deepEqual(db.prepare("SELECT status, attempts FROM messages ORDER BY id").all().map((m: any) => [m.status, m.attempts]), [["new", 0], ["new", 0]]);
+  assert.match(getState(db, "model_halt") ?? "", /credit or billing/);
+
+  const calls = { n: 0 };
+  const ok = await runPoll({ db, source: src, callModel: modelReturning(calls), now: NOW });
+  assert.ok(!ok.busy && ok.process.extracted >= 1);
+  assert.equal(getState(db, "model_halt"), null, "the notice clears once reading works again");
+});
+
+test("two temporary failures in a row stop the check instead of hammering the service", async () => {
+  const db = setup();
+  approveSender(db, "shop.example", "Shop", NOW);
+  const src = source([mail({ subject: "One" }), mail({ subject: "Two" }), mail({ subject: "Three" })]);
+  let n = 0;
+  const callModel = async () => {
+    n++;
+    throw new HttpError(503, "unavailable");
+  };
+  const r = await runPoll({ db, source: src, callModel, now: NOW });
+  assert.ok(!r.busy);
+  assert.equal(n, 2);
+  assert.match(r.process.halted ?? "", /temporarily unavailable/);
+  assert.equal((db.prepare("SELECT attempts FROM messages ORDER BY id").all() as any[]).map((m) => m.attempts).join(), "1,1,0");
+});
+
+test("the daily token budget holds back new emails once it is used up", async () => {
+  const db = setup();
+  approveSender(db, "shop.example", "Shop", NOW);
+  const src = source([mail({ subject: "One" }), mail({ subject: "Two" })]);
+  db.prepare("INSERT INTO api_usage (day, calls, input_tokens, output_tokens) VALUES (?, 3, 90000, 10000)").run("2026-11-30");
+  const calls = { n: 0 };
+  const held = await runPoll({ db, source: src, callModel: modelReturning(calls), now: NOW, dailyTokenBudget: 100_000 });
+  assert.ok(!held.busy);
+  assert.equal(calls.n, 0, "no model calls over budget");
+  assert.equal(held.process.deferred, 2);
+  assert.equal(held.process.budgetReached, true);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM messages WHERE status = 'new'").get()!.n, 2);
+
+  const next = new Date("2026-12-01T12:00:00Z");
+  const fresh = await runPoll({ db, source: src, callModel: modelReturning(calls), now: next, dailyTokenBudget: 100_000 });
+  assert.ok(!fresh.busy && fresh.process.extracted >= 1, "a new day starts a fresh budget");
 });
 
 test("emails without prices are skipped; a held lock makes the second poll back off", async () => {

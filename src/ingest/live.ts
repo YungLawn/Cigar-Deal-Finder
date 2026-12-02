@@ -1,11 +1,16 @@
 import { getDb } from "../db";
-import { mailConfig } from "../lib/config";
+import { dailyTokenBudget, mailConfig } from "../lib/config";
 import { createImapSource } from "../mail/imap";
 import { createClaudeToolInput } from "../extract/claude";
 import { recordUsage } from "./usage";
 import { createSmtpSender } from "../alerts/email";
 import { createClaudeWebLookup } from "../reference/claude-web";
 import { runPoll, type PollResult } from "./run";
+
+/** Web lookups of wrappers cost extra, so they run only when REFERENCE_LOOKUP=on. Answers already saved are used either way. */
+export function referenceLookup(env: Record<string, string | undefined>) {
+  return env.REFERENCE_LOOKUP === "on" ? createClaudeWebLookup() : null;
+}
 
 /** Builds the real dependencies from environment variables and runs one poll cycle. */
 export async function runLivePoll(env: NodeJS.ProcessEnv = process.env): Promise<PollResult> {
@@ -18,13 +23,13 @@ export async function runLivePoll(env: NodeJS.ProcessEnv = process.env): Promise
     source: createImapSource(cfg),
     callModel: createClaudeToolInput({ onUsage: (u) => recordUsage(db, u) }),
     send: createSmtpSender(env),
-    // Looks up wrappers for new individual cigars on the web (small cost each); REFERENCE_LOOKUP=off disables.
-    lookup: env.REFERENCE_LOOKUP === "off" ? null : createClaudeWebLookup(),
+    lookup: referenceLookup(env),
     maxLookups: Number(env.REFERENCE_MAX_PER_POLL) >= 0 && env.REFERENCE_MAX_PER_POLL ? Number(env.REFERENCE_MAX_PER_POLL) : undefined,
     // Opens each new deal link once to verify it; LINK_CHECK=off disables.
     linkCheck: env.LINK_CHECK === "off" ? null : { max: Number(env.LINK_CHECK_MAX_PER_POLL) > 0 ? Number(env.LINK_CHECK_MAX_PER_POLL) : undefined },
     inboxAddress: cfg.user,
     baseUrl: env.APP_BASE_URL,
+    dailyTokenBudget: dailyTokenBudget(env),
     maxModelCalls: Number(env.EXTRACT_MAX_PER_POLL) > 0 ? Number(env.EXTRACT_MAX_PER_POLL) : undefined,
   });
 }
@@ -41,7 +46,8 @@ export function describePoll(r: PollResult): string {
     parts.push(`${r.links.checked} links checked${bad ? `, ${bad} look wrong` : ""}`);
   }
   if (p.saved) parts.push(`${p.saved} skipped without a model call (already read)`);
-  if (p.deferred) parts.push(`${p.deferred} left for the next check (per-check limit)`);
+  if (p.deferred) parts.push(p.budgetReached ? `${p.deferred} left for tomorrow (daily token budget reached)` : `${p.deferred} left for the next check (per-check limit)`);
+  if (p.halted) parts.push(`stopped early: ${p.halted}`);
   if (p.quarantined) parts.push(`${p.quarantined} quarantined`);
   if (p.retrying) parts.push(`${p.retrying} will retry`);
   if (p.failed) parts.push(`${p.failed} failed`);

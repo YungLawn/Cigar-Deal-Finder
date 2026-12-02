@@ -41,3 +41,22 @@ test("housekeeping removes old banner memory and expired sessions", () => {
   purgeOldBodies(db, now);
   assert.deepEqual((db.prepare("SELECT url FROM image_reads").all() as { url: string }[]).map((r) => r.url), ["https://a/new"]);
 });
+
+test("the daily budget setting is a positive number or off", async () => {
+  const { dailyTokenBudget } = await import("./lib/config");
+  assert.equal(dailyTokenBudget({}), null);
+  assert.equal(dailyTokenBudget({ DAILY_TOKEN_BUDGET: "" }), null);
+  assert.equal(dailyTokenBudget({ DAILY_TOKEN_BUDGET: "abc" }), null);
+  assert.equal(dailyTokenBudget({ DAILY_TOKEN_BUDGET: "-5" }), null);
+  assert.equal(dailyTokenBudget({ DAILY_TOKEN_BUDGET: "250000" }), 250000);
+});
+
+test("usage is tallied by the user's calendar day, not UTC", async () => {
+  const { recordUsage, tokensToday } = await import("./ingest/usage");
+  const db = openMemoryDb();
+  const evening = new Date("2026-12-02T01:30:00Z"); // 8:30 pm on Dec 1 in New York
+  recordUsage(db, { input: 1000, output: 200, images: 0 }, evening);
+  assert.equal((db.prepare("SELECT day FROM api_usage").get() as { day: string }).day, "2026-12-01");
+  assert.equal(tokensToday(db, evening), 1200);
+  assert.equal(tokensToday(db, new Date("2026-12-02T13:00:00Z")), 0, "the next local day starts empty");
+});
