@@ -14,7 +14,7 @@ import { flagDeal, listOpenFlags, resolveFlagsForDeal, openFlagCount } from "./f
 import { sendAlertDigests } from "../alerts/email";
 import { addWatch, createAlerts } from "../alerts/engine";
 import { backupDatabase, snapshotDatabase } from "../ops/backup";
-import { alertIfUnhealthy, inboxHealth } from "../ops/health";
+import { alertIfModelHalted, alertIfUnhealthy, emailAdmins, inboxHealth, MODEL_HALT_HOURS } from "../ops/health";
 import { acceptTerms, createUser, listUsers, removeUser, resetPasswordById, setEmailMode, changePassword, login } from "../auth/service";
 import { allowRequest, rateLimitPerMinute, resetRateLimits } from "../lib/ratelimit";
 import { startSession, userForToken } from "../auth/service";
@@ -275,6 +275,29 @@ test("an older database gains the ended_on column", () => {
   assert.ok((db.prepare("PRAGMA table_info(deals)").all() as { name: string }[]).some((c) => c.name === "ended_on"));
   db.close();
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("health: deals that can't be read for 6 hours email the admins once a day, and recovery resets it", async () => {
+  const db = setup();
+  const sent: { to: string; subject: string; text: string }[] = [];
+  const send = async (m: { to: string; subject: string; text: string }) => void sent.push(m);
+  const hour = (n: number) => new Date(NOW.getTime() + n * 3_600_000);
+  assert.equal(await alertIfModelHalted(db, send, { now: NOW }), false, "nothing wrong");
+  setState(db, "model_halt", `${NOW.toISOString()}|Your Anthropic credit balance is too low.`);
+  setState(db, "model_halt_since", NOW.toISOString());
+  assert.equal(await alertIfModelHalted(db, send, { now: hour(MODEL_HALT_HOURS - 1) }), false, "not yet");
+  assert.equal(await alertIfModelHalted(db, send, { now: hour(MODEL_HALT_HOURS) }), true);
+  assert.equal(sent.length, 1, "one admin");
+  assert.match(sent[0].subject, /deals not being read/);
+  assert.match(sent[0].text, /for 6 hours[\s\S]*credit balance is too low/);
+  assert.equal(await alertIfModelHalted(db, send, { now: hour(12) }), false, "not again within a day");
+  assert.equal(await alertIfModelHalted(db, send, { now: hour(MODEL_HALT_HOURS + 24) }), true, "again a day later");
+  db.prepare("DELETE FROM state WHERE key IN ('model_halt', 'model_halt_since')").run();
+  assert.equal(await alertIfModelHalted(db, send, { now: hour(40) }), false);
+  assert.equal(getState(db, "model_alert_at"), null, "recovery clears the reminder clock");
+  const failing = async () => { throw new Error("SMTP down"); };
+  const r = await emailAdmins(db, failing, "s", "t");
+  assert.deepEqual([r.sent, r.errors.length], [0, 1]);
 });
 
 test("email preferences: instant sends now, daily waits for the morning once a day, off stays in-app", async () => {

@@ -96,8 +96,11 @@ export async function runPoll(deps: PollDeps): Promise<PollResult> {
 
     const process = await processNewMessages(db, deps.callModel, now, deps.maxModelCalls, deps.dailyTokenBudget ?? null);
     // A stopped run is shown on the Senders page until a later run reads mail successfully.
-    if (process.halted) setState(db, "model_halt", `${now.toISOString()}|${process.halted}`);
-    else if (process.modelCalls > 0) db.prepare("DELETE FROM state WHERE key = 'model_halt'").run();
+    if (process.halted) {
+      setState(db, "model_halt", `${now.toISOString()}|${process.halted}`);
+      // When the trouble started, for the "deals not being read" email.
+      if (!getState(db, "model_halt_since")) setState(db, "model_halt_since", now.toISOString());
+    } else if (process.modelCalls > 0) db.prepare("DELETE FROM state WHERE key IN ('model_halt', 'model_halt_since')").run();
     // Wrappers first, so alerts can match on them.
     const enrich = await enrichFromReference(db, deps.lookup ?? null, now, deps.maxLookups);
     if (enrich.error) setState(db, "enrich_error", `${now.toISOString()} ${enrich.error}`);

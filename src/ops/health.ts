@@ -50,24 +50,65 @@ export async function alertIfUnhealthy(
   if (!send) return false;
   const last = getState(db, "health_alert_at");
   if (last && now.getTime() - Date.parse(last) < 24 * HOUR) return false;
-  const admins = db.prepare("SELECT email FROM users WHERE is_admin = 1").all() as unknown as { email: string }[];
-  if (admins.length === 0) return false;
-  const text = [
+  const { sent } = await emailAdmins(db, send, `${APP_NAME}: inbox not checked for a day`, inboxAlertText(h, opts.lastError ?? null));
+  if (sent > 0) setState(db, "health_alert_at", now.toISOString());
+  return sent > 0;
+}
+
+export function inboxAlertText(h: Health, lastError: string | null): string {
+  return [
     `${APP_NAME} hasn't been able to read its inbox for ${h.lastOk ? `${h.hoursSince} hours (last success ${h.lastOk})` : "a day"}.`,
     "",
-    opts.lastError ? `Last error: ${opts.lastError}` : "",
-    "Common causes: the Gmail app password was revoked or changed, the Anthropic key or credit ran out, or the server isn't running.",
+    lastError ? `Last error: ${lastError}` : "",
+    "Common causes: the Gmail app password was revoked or changed, or the server's network is down.",
     "Run `npm run mail:check` to test the login.",
   ].filter((l, i, a) => l || (i > 0 && a[i - 1])).join("\n");
-  let sent = false;
+}
+
+/** Sends one message to every admin. Returns how many went out and to whom; failures are skipped (the banner still shows the problem). */
+export async function emailAdmins(db: DatabaseSync, send: SendFn, subject: string, text: string): Promise<{ sent: number; to: string[]; errors: string[] }> {
+  const admins = db.prepare("SELECT email FROM users WHERE is_admin = 1").all() as unknown as { email: string }[];
+  const out = { sent: 0, to: [] as string[], errors: [] as string[] };
   for (const a of admins) {
     try {
-      await send({ to: a.email, subject: `${APP_NAME}: inbox not checked for a day`, text });
-      sent = true;
-    } catch {
-      /* the banner still shows it */
+      await send({ to: a.email, subject, text });
+      out.sent++;
+      out.to.push(a.email);
+    } catch (e) {
+      out.errors.push(`${a.email}: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
-  if (sent) setState(db, "health_alert_at", now.toISOString());
-  return sent;
+  return out;
+}
+
+/** Hours deals can go unread (the inbox works, but every email fails to be read) before admins are emailed. */
+export const MODEL_HALT_HOURS = 6;
+
+/**
+ * The inbox can be read while the deals in it can't: an Anthropic key that was revoked, credit that ran
+ * out, or the service being down. Inbox checks still succeed then, so the inbox alert never fires; the
+ * Senders page shows it, but nobody may be looking. This emails the admins once the problem has lasted
+ * MODEL_HALT_HOURS, then once a day while it lasts. `model_halt_since` is set by the inbox check.
+ */
+export async function alertIfModelHalted(db: DatabaseSync, send: SendFn | null, opts: { now?: Date } = {}): Promise<boolean> {
+  const now = opts.now ?? new Date();
+  const since = getState(db, "model_halt_since");
+  if (!since) {
+    db.prepare("DELETE FROM state WHERE key = 'model_alert_at'").run();
+    return false;
+  }
+  if (!send || now.getTime() - Date.parse(since) < MODEL_HALT_HOURS * HOUR) return false;
+  const last = getState(db, "model_alert_at");
+  if (last && now.getTime() - Date.parse(last) < 24 * HOUR) return false;
+  const reason = (getState(db, "model_halt") ?? "").split("|").slice(1).join("|");
+  const hours = Math.floor((now.getTime() - Date.parse(since)) / HOUR);
+  const text = [
+    `${APP_NAME} has been receiving emails but hasn't been able to read the deals in them for ${hours} hours (since ${since}).`,
+    "",
+    reason ? `Reason: ${reason}` : "",
+    "Common causes: the Anthropic API key was revoked, or the account ran out of credit. Waiting emails are read automatically once it works again.",
+  ].filter((l, i, a) => l || (i > 0 && a[i - 1])).join("\n");
+  const { sent } = await emailAdmins(db, send, `${APP_NAME}: deals not being read`, text);
+  if (sent > 0) setState(db, "model_alert_at", now.toISOString());
+  return sent > 0;
 }

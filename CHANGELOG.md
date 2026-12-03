@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.11.0 — Testable alerts, and an alert when deals stop being read (2026-12-03)
+- **`npm run alert:test`** sends a test copy of the "inbox not checked for a day" alert to every admin, through the same mail login and addresses the real alert uses, so it can be checked without breaking anything. It also prints when the inbox was last checked successfully and whether deals are being read. It changes nothing in the database and reports each address it sent to, or why a send failed.
+- **"Deals not being read" email.** When the inbox can be read but its deals can't (an Anthropic key that was revoked, credit that ran out, or the service being down), inbox checks still succeed, so the 24-hour inbox alert never fired; only the Senders page showed it. Admins are now emailed once this has lasted 6 hours, with the reason, and once a day while it lasts. It resets as soon as an email is read again.
+- The inbox alert's list of common causes no longer mentions the Anthropic key (that has its own alert now).
+- 185 tests.
+
 ## 1.10.0 — "Last call" wording, and dropped-out deals teach the estimates (2026-12-03)
 - **"Ending soon" wording sets the estimate.** "Last call", "last chance", "final hours", "about a day left", "ends tomorrow" and "closes tomorrow (morning)" mean the day after the email that said it; "last day", "final day" and "ends today" mean that day. These are usually said in a later email about a deal that is already running, so they count from the most recent email, not the first. The email's own end wording (the "ends" text stored with each deal) is now read along with the title and conditions, for these and for the existing "24 hour sale", "today only" and monthly rules.
 - **Deals that drop out of a shop's emails now teach the estimates.** A deal that was in at least 3 of a shop's emails and is missing from its last 4 emails with deals already read "Probably over"; its run (first to last email) now also counts as an observed run, right away instead of after 14 days without an ad. This matters most for shops that never state end dates. As before, shops with at least 3 stated end dates learn from those.

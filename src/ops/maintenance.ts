@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { SendFn } from "../alerts/email";
 import { backupDatabase, backupDir } from "./backup";
-import { alertIfUnhealthy } from "./health";
+import { alertIfModelHalted, alertIfUnhealthy } from "./health";
 
 /** Housekeeping that runs after every inbox check, whether or not the check worked. Never throws. */
 export async function runHousekeeping(
@@ -23,6 +23,11 @@ export async function runHousekeeping(
     if (await alertIfUnhealthy(db, send, { now: opts.now, lastError: opts.lastError })) notes.push("inbox-health email sent");
   } catch (e) {
     notes.push(`health check failed: ${e instanceof Error ? e.message : e}`);
+  }
+  try {
+    if (await alertIfModelHalted(db, send, { now: opts.now })) notes.push("deals-not-read email sent");
+  } catch (e) {
+    notes.push(`model check failed: ${e instanceof Error ? e.message : e}`);
   }
   return notes;
 }

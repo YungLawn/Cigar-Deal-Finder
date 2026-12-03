@@ -159,11 +159,15 @@ test("an account problem stops the check, leaves every email untouched, and show
   assert.match(r.process.halted ?? "", /credit or billing/);
   assert.deepEqual(db.prepare("SELECT status, attempts FROM messages ORDER BY id").all().map((m: any) => [m.status, m.attempts]), [["new", 0], ["new", 0]]);
   assert.match(getState(db, "model_halt") ?? "", /credit or billing/);
+  assert.equal(getState(db, "model_halt_since"), NOW.toISOString(), "when the trouble started");
+  await runPoll({ db, source: src, callModel, now: new Date(NOW.getTime() + 3_600_000) });
+  assert.equal(getState(db, "model_halt_since"), NOW.toISOString(), "a later failure keeps the start time");
 
   const calls = { n: 0 };
   const ok = await runPoll({ db, source: src, callModel: modelReturning(calls), now: NOW });
   assert.ok(!ok.busy && ok.process.extracted >= 1);
   assert.equal(getState(db, "model_halt"), null, "the notice clears once reading works again");
+  assert.equal(getState(db, "model_halt_since"), null);
 });
 
 test("two temporary failures in a row stop the check instead of hammering the service", async () => {
