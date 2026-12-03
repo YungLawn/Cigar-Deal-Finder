@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.0 — Price-drop marker (2026-12-03)
+- **"↓ 10% since last time"** appears on a deal (and on the Compare page) when a retailer's price for the same cigar is lower than that retailer's previous price for it. It only counts drops of 5% or more, compares like with like (same wrapper, same shop), and needs no minimum history, so it shows from the second sighting. Hovering it shows the earlier price and date. It sits beside the existing "Lowest we've seen" badge, which looks at every price ever recorded and still needs three earlier prices over a week.
+- 164 tests.
+
 ## 1.4.1 — Fonts (2026-12-03)
 - **Pacifico** (a flowing script, to echo the smoke in the logo) for the app name in the header.
 - **Lora** (a warm serif) for page headings and deal titles. Body text, prices, dates, buttons and form fields stay in the system sans-serif so details are quick to scan.

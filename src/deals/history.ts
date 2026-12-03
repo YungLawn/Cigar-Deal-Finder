@@ -69,7 +69,21 @@ export interface PriceContext {
   typical: number | null;
   /** Prices over time for the sparkline, oldest first, at most MAX_POINTS. */
   series: number[];
+  /** Cheaper than the last time this retailer's price for this cigar was seen; null when it isn't, or it's too small to matter. */
+  drop: PriceDrop | null;
 }
+
+export interface PriceDrop {
+  /** Whole percent below the earlier price. */
+  pct: number;
+  /** The earlier price per cigar, and when it was first seen. */
+  fromCents: number;
+  at: string;
+  retailer: string;
+}
+
+/** A drop smaller than this is noise (a few cents on a box), not news. */
+export const MIN_DROP_PCT = 5;
 
 const MAX_POINTS = 24;
 
@@ -92,11 +106,26 @@ export function priceContext(deal: { id: number; wrapper_group: string | null; u
     if (span >= MIN_SPAN_DAYS) low = deal.unit < otherMin ? "lowest" : deal.unit === otherMin ? "ties" : null;
   }
 
+  // Drop: this deal against the retailer's previous price for the same cigar. Needs the deal itself
+  // in the history (to know its retailer and place in time); anything else makes no claim.
+  let drop: PriceDrop | null = null;
+  const at = same.findIndex((p) => p.dealId === deal.id);
+  const now = deal.unit ?? (at >= 0 ? same[at].cents : null);
+  if (at > 0 && now !== null) {
+    for (let i = at - 1; i >= 0; i--) {
+      if (same[i].retailer !== same[at].retailer) continue;
+      const before = same[i].cents;
+      const pct = Math.round(((before - now) / before) * 100);
+      if (before > now && pct >= MIN_DROP_PCT) drop = { pct, fromCents: before, at: same[i].at, retailer: same[i].retailer };
+      break;
+    }
+  }
+
   let series = same.map((p) => p.cents);
   if (series.length > MAX_POINTS) {
     // Keep the shape: the cheapest price in each bucket of consecutive sightings.
     const size = series.length / MAX_POINTS;
     series = Array.from({ length: MAX_POINTS }, (_, i) => Math.min(...series.slice(Math.floor(i * size), Math.floor((i + 1) * size) || undefined)));
   }
-  return { low, sightings: same.length, otherMin, typical, series };
+  return { low, sightings: same.length, otherMin, typical, series, drop };
 }

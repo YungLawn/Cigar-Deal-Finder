@@ -18,11 +18,11 @@ Retailer newsletters ─▶ Gmail inbox ─IMAP─▶ trust checks ─▶ cleanu
 - **Intake (`src/mail`, `src/ingest`):** a poller reads a dedicated Gmail inbox. A sender allowlist and Gmail's own authentication result decide whether a message is trusted; unknown senders wait for approval before anything is read.
 - **Extraction (`src/extract`):** the email is cleaned up (hidden text, footers and tracking images dropped, links numbered so the model never sees or invents a URL). The Claude API returns structured deals, and every field is validated; implausible rows are discarded rather than stored.
 - **Storage (`src/db`, `src/deals`):** one row per deal, de-duplicated across emails and resends. A normalised product key (brand, line, size) lets the same cigar be matched across retailers, and price history is built from the stored rows.
-- **Features (`src/app`, `src/alerts`, `src/links`):** search and filters, a compare page, price history with a "lowest we've seen" badge, watches with in-app and email alerts, an automatic link checker, and "looks wrong?" reports for admins.
+- **Features (`src/app`, `src/alerts`, `src/links`):** search and filters, a compare page, price history with "lowest we've seen" and "price dropped" badges, watches with in-app and email alerts, an automatic link checker, and "looks wrong?" reports for admins.
 - **Accounts and safety (`src/auth`, `src/proxy.ts`):** scrypt passwords, hashed session tokens, sign in by username or email, per-account and per-address login limits, a request limit, a per-request Content-Security-Policy nonce, and a 21+ agreement with a terms page.
 - **Operations (`src/ops`):** a daily database backup, an email and banner when inbox checking has failed for a day, and cost guards (a cap on model calls per check and a daily token budget).
 - **Fonts (`src/app/fonts`):** Pacifico for the app name and Lora for headings and deal titles, stored as files inside the app (the app loads nothing from another site). Both are under the SIL Open Font License; see `NOTICE.txt` there.
-- **Tests:** 163 automated tests (`npm test`) cover the extraction rules, matching, accounts and limits using fake mail and a fake model.
+- **Tests:** 164 automated tests (`npm test`) cover the extraction rules, matching, accounts and limits using fake mail and a fake model.
 
 ## Setup
 
@@ -119,6 +119,7 @@ Set `POLL_EVERY_MINUTES` to have the running server check automatically.
 ## Compare, price history and reports
 - **Compare** matches deals by brand, line and size. It is deliberately strict: a deal with no line or no size is never compared, so a "best price" is never a guess. Different wrappers of the same line are separate cigars.
 - The price line and "Lowest we've seen" badge on a deal use every price recorded for that cigar. The badge needs at least three earlier prices spanning a week or more.
+- The "↓ n% since last time" marker compares a deal with the same shop's previous price for the same cigar and wrapper, and appears for drops of 5% or more.
 - Friends can use "Looks wrong?" on any deal. Open reports show on the admin's **Reports** page (with a count in the menu); a reported deal drops out of Compare until you close the report.
 
 ## Backups and health

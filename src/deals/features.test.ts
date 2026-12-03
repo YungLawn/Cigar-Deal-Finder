@@ -136,6 +136,31 @@ test("no badge when the deal isn't the cheapest", () => {
   assert.equal(priceContext({ id: row.id, wrapper_group: row.wrapper_group, unit: 1100 }, loadHistory(db, [key]).get(key)!).low, null);
 });
 
+test("price drop compares a deal with the same retailer's previous price, ignores small moves and other shops", () => {
+  const db = setup();
+  const add = (shop: string, c: number, d: number) => upsertDeals(db, 1, shop, [serieV({ salePriceCents: c * 5, unitPriceCents: c })], day(d));
+  add("Alpha", 1000, 0);
+  add("Beta", 1200, 2);
+  add("Alpha", 900, 4);
+  add("Alpha", 890, 8);
+  add("Beta", 700, 10); // cheaper than Alpha's price, but a different shop: not a drop for Alpha
+  const key = (db.prepare("SELECT product_key FROM deals LIMIT 1").get() as any).product_key as string;
+  const pts = loadHistory(db, [key]).get(key)!;
+  const ctxFor = (unit: number, shop: string) => {
+    const row = db.prepare("SELECT id, wrapper_group FROM deals WHERE unit_price_cents = ? AND retailer = ?").get(unit, shop) as any;
+    return priceContext({ id: row.id, wrapper_group: row.wrapper_group, unit }, pts);
+  };
+  assert.equal(ctxFor(1000, "Alpha").drop, null, "first sighting at a shop: nothing to compare");
+  const d = ctxFor(900, "Alpha").drop!;
+  assert.equal(d.pct, 10);
+  assert.equal(d.fromCents, 1000);
+  assert.equal(d.retailer, "Alpha");
+  assert.equal(ctxFor(890, "Alpha").drop, null, "1% is noise");
+  assert.equal(ctxFor(1200, "Beta").drop, null);
+  assert.equal(ctxFor(700, "Beta").drop!.pct, 42, "Beta's own earlier price is the comparison, not Alpha's");
+  assert.equal(priceContext({ id: -1, wrapper_group: null, unit: 100 }, pts).drop, null, "a deal not in the history makes no claim");
+});
+
 test("reports: one open report per person per deal, grouped for the admin, and hide removes the deal", () => {
   const db = setup();
   upsertDeals(db, 1, "Alpha", [serieV()], NOW);

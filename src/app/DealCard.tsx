@@ -30,9 +30,15 @@ export function PriceHistory({ ctx }: { ctx?: PriceContext }) {
     ctx.low === "lowest" ? <span className="pill good" title={`Cheaper than all ${ctx.sightings - 1} earlier prices we've seen`}>Lowest we&apos;ve seen</span>
     : ctx.low === "ties" ? <span className="pill good" title="Matches the lowest price we've seen">Ties the lowest</span>
     : null;
-  if (!badge && ctx.series.length < 2) return null;
+  const drop = ctx.drop ? (
+    <span className="pill good" title={`Was ${formatPrice(ctx.drop.fromCents)} each at ${ctx.drop.retailer} when we last saw it (${ctx.drop.at.slice(0, 10)})`}>
+      ↓ {ctx.drop.pct}% since last time
+    </span>
+  ) : null;
+  if (!badge && !drop && ctx.series.length < 2) return null;
   return (
     <p className="history">
+      {drop}
       {badge}
       <Sparkline series={ctx.series} />
       {ctx.typical !== null && ctx.sightings > 2 && <span className="muted">usually {formatPrice(ctx.typical)} each</span>}
