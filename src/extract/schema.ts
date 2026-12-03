@@ -1,3 +1,4 @@
+import { isSubscription } from "./subscription";
 export type DealKind = "cigar" | "sampler" | "accessory" | "promo" | "other";
 const KINDS: DealKind[] = ["cigar", "sampler", "accessory", "promo", "other"];
 
@@ -120,6 +121,12 @@ export function validateDeals(raw: unknown, ctx: ValidationContext): { deals: Ex
     // "Everything under $35" is a price ceiling for a whole event, not a product's price.
     if (salePriceCents !== undefined && !clean(o.brand, 60) && int(o.pack_size, 1, 500) === undefined && /\b(under|below|less than|up to)\s+\$\s?\d/i.test(title)) {
       problems.push(`Dropped deal #${i + 1}: looks like a price ceiling, not a product ("${title.slice(0, 60)}").`);
+      continue;
+    }
+
+    // Cigar clubs, monthly boxes and other subscriptions are plans, not deals.
+    if (isSubscription(title, clean(o.conditions, 200))) {
+      problems.push(`Dropped deal #${i + 1}: a subscription or club, not a deal ("${title.slice(0, 60)}").`);
       continue;
     }
 

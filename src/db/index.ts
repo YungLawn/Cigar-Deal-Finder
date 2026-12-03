@@ -4,6 +4,7 @@ import path from "node:path";
 import { upgradeDeals } from "../deals/maintenance";
 import { backfillProductKeys } from "../deals/product";
 import { usernameFromEmail } from "../auth/username";
+import { isSubscription } from "../extract/subscription";
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS state (
@@ -249,6 +250,7 @@ function migrate(db: DatabaseSync): void {
   upgradeDeals(db);
   backfillProductKeys(db);
   backfillFirstSeenFromMail(db);
+  removeSubscriptionDeals(db);
 }
 
 /**
@@ -256,6 +258,15 @@ function migrate(db: DatabaseSync): void {
  * next morning for an evening email). Once, move each deal's first-seen time back to when its first
  * email was sent, so run lengths learned from older deals aren't a day short.
  */
+/** Once: deals saved before subscriptions were left out (cigar clubs, monthly plans) are removed. */
+function removeSubscriptionDeals(db: DatabaseSync): void {
+  if (getState(db, "subscription_rule") === "1") return;
+  const rows = db.prepare("SELECT id, title, conditions FROM deals").all() as { id: number; title: string; conditions: string | null }[];
+  const drop = db.prepare("DELETE FROM deals WHERE id = ?");
+  for (const r of rows) if (isSubscription(r.title, r.conditions)) drop.run(r.id);
+  setState(db, "subscription_rule", "1");
+}
+
 function backfillFirstSeenFromMail(db: DatabaseSync): void {
   if (getState(db, "first_seen_from_mail") === "1") return;
   db.exec(`UPDATE deals SET first_seen_at = (SELECT m.received_at FROM messages m WHERE m.id = deals.message_id)

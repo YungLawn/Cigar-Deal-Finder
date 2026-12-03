@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.8.1 — Subscriptions are not deals (2026-12-03)
+- **Cigar clubs and other subscriptions are left out.** Offers billed or shipped on a schedule ("Matched cigar club: 4 cigars per month", "Cigar of the Month Club", "$29.99/mo", memberships, subscribe-and-save, auto-ship) are no longer recorded as deals. The reader is told to skip them, and anything that still comes back is dropped before it is saved. A one-off product for this month ("Sammy's Sampler of the Month: December Selection") is still a deal, and so is a product with "Club" in its name ("Davidoff Club Cigarillos").
+- **Subscription deals already saved are removed once** on first start.
+- 177 tests.
+
 ## 1.8.0 — Admin end dates and monthly offers (2026-12-03)
 - **"Set end date" on each deal (admins only).** When a shop's own page shows when a deal ends (Cigarpage's "Live deal ending in" countdown, for example), open "Set end date" on the deal, pick the last day and save. The deal then shows "Ends in 3 days · from the shop's page", and the date counts as a stated end date, so it **teaches the end-date estimates** for that retailer. A later email never overwrites it; "Clear end date" removes it. Setting a date on a deal marked ended makes it current again. Dates before the deal was first advertised, or more than three months after, are refused.
 - **Monthly offers run to the end of their month.** "Sampler of the Month", "Cigar of the Month", "Deal of the Month", "monthly special", "this month only" and "all month" now set the estimate to the month's last day, ahead of the retailer's average: "Likely ends ~Thu, Dec 31 · Estimate from “Sampler of the Month” in the email". A month named with it ("December Selection 2026") is used when it is the month the deal was first seen or the next one.

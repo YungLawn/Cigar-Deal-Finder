@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { isSubscription } from "./subscription";
 import assert from "node:assert/strict";
 import { extractDeals } from "./index";
 import { validateDeals } from "./schema";
@@ -212,4 +213,32 @@ test("percent-only emails reach the model; welcome-style transactional mail does
   const r = await extractDeals(call, { retailer: "R", subject: "Your order confirmation", date: emailDate, text: "Thanks for your order of 3 items", links: [] });
   assert.equal(called, 1);
   assert.equal(r.skipped, "no prices in the email");
+});
+
+test("subscriptions and cigar clubs are not deals", () => {
+  for (const t of [
+    "Matched cigar club: 4 cigars per month",
+    "Cigar of the Month Club",
+    "Sampler Club - 5 premium cigars",
+    "Monthly box: $29.99/mo",
+    "Premium cigars, $39 a month",
+    "Humidor membership: 20% off every order",
+    "Subscribe & save 15% on your favorites",
+    "Auto-ship your favorite cigars",
+  ]) assert.equal(isSubscription(t), true, t);
+  assert.equal(isSubscription("Five premium cigars", "ships every month"), true, "the conditions count too");
+  for (const t of [
+    "Sammy's Sampler of the Month: December Selection 2026",
+    "Davidoff Club Cigarillos 10-pack",
+    "Monthly special: Padron 1964 Exclusivo",
+    "Oliva Serie V Melanio Robusto 5-pack",
+    "Montecristo Monthly Madness 30% off",
+  ]) assert.equal(isSubscription(t), false, t);
+  const ctx = { links: [], emailDate: new Date("2026-12-03T12:00:00Z") };
+  const r = validateDeals({ deals: [
+    { title: "Matched cigar club: 4 cigars per month", kind: "sampler", sale_price: 39.99 },
+    { title: "Sammy's Sampler of the Month: December Selection 2026", kind: "sampler", sale_price: 34.99 },
+  ] }, ctx);
+  assert.deepEqual(r.deals.map((d) => d.title), ["Sammy's Sampler of the Month: December Selection 2026"]);
+  assert.match(r.problems[0], /subscription or club/);
 });

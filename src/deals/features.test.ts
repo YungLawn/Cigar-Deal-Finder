@@ -249,6 +249,22 @@ test("admin end date: validated, teaches the estimates, survives later emails, a
   assert.equal(row().expires_at, "2026-12-10", "once cleared, emails set it again");
 });
 
+test("once, subscription deals saved before the rule are removed", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ss-subs-"));
+  const file = path.join(dir, "app.db");
+  const first = openDb(file);
+  first.prepare("INSERT INTO messages (message_id, sender_domain, from_addr, subject, received_at, auth_ok, status) VALUES ('e1','r.com','a@r.com','s','2026-12-02T23:00:00.000Z',1,'extracted')").run();
+  const ins = first.prepare("INSERT INTO deals (retailer, message_id, title, kind, search_text, dedupe_key, first_seen_at, last_seen_at) VALUES ('R', 1, ?, 'sampler', ' x ', ?, '2026-12-03T00:00:00Z', '2026-12-03T00:00:00Z')");
+  ins.run("Matched cigar club: 4 cigars per month", "k1");
+  ins.run("Sammy's Sampler of the Month: December Selection 2026", "k2");
+  first.prepare("DELETE FROM state WHERE key = 'subscription_rule'").run();
+  first.close();
+  const db = openDb(file);
+  assert.deepEqual((db.prepare("SELECT title FROM deals").all() as any[]).map((r) => r.title), ["Sammy's Sampler of the Month: December Selection 2026"]);
+  db.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test("an older database gains the ended_on column", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ss-ended-"));
   const file = path.join(dir, "app.db");
