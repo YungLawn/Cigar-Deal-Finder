@@ -121,7 +121,7 @@ export default async function Senders({ searchParams }: { searchParams: Promise<
             <p className="muted">Nothing yet. This fills in as emails with end dates arrive.</p>
           ) : (
             <table className="mini">
-              <thead><tr><th>Retailer</th><th>Stated end dates</th><th>Runs that stopped</th><th>Typical run</th></tr></thead>
+              <thead><tr><th>Retailer</th><th>Stated end dates</th><th title="Deals with no stated end that dropped out of the shop's emails, or weren't advertised for 14 days">Runs that stopped</th><th>Typical run</th></tr></thead>
               <tbody>
                 {learned.rows.map((r) => (
                   <tr key={r.retailer}><td>{r.retailer}</td><td>{r.stated}</td><td>{r.stopped}</td><td>{r.days === null ? "not enough data" : `~${r.days} day${r.days === 1 ? "" : "s"}`}</td></tr>

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.10.0 — "Last call" wording, and dropped-out deals teach the estimates (2026-12-03)
+- **"Ending soon" wording sets the estimate.** "Last call", "last chance", "final hours", "about a day left", "ends tomorrow" and "closes tomorrow (morning)" mean the day after the email that said it; "last day", "final day" and "ends today" mean that day. These are usually said in a later email about a deal that is already running, so they count from the most recent email, not the first. The email's own end wording (the "ends" text stored with each deal) is now read along with the title and conditions, for these and for the existing "24 hour sale", "today only" and monthly rules.
+- **Deals that drop out of a shop's emails now teach the estimates.** A deal that was in at least 3 of a shop's emails and is missing from its last 4 emails with deals already read "Probably over"; its run (first to last email) now also counts as an observed run, right away instead of after 14 days without an ad. This matters most for shops that never state end dates. As before, shops with at least 3 stated end dates learn from those.
+- 184 tests.
+
 ## 1.9.1 — Same coupon code, same offer (2026-12-03)
 - **Two deals from one retailer with the same coupon code for the same discount or price are merged**, however differently the emails title them ("10% off store-wide welcome offer (code M2SM-VSB4-IM5W)" and "10% off your first order (new subscriber code M2SM-VSB4-IM5W)"). Codes are compared ignoring case. The same code for a different discount stays separate, as does a code that comes back after the earlier offer ended. This works without a link check, so it also covers offers whose links open a home page.
 - 182 tests.

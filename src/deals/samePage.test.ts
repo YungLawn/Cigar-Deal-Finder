@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { openMemoryDb } from "../db";
 import { searchDeals } from "./store";
 import { mergeSamePageDeals } from "./samePage";
-import { estimateAccuracy } from "./estimate";
+import { estimateAccuracy, loadEndStats } from "./estimate";
 import { describeEnd } from "../lib/ends";
 
 const NOW = new Date("2026-12-04T15:00:00Z");
@@ -109,4 +109,18 @@ test("the same coupon code for the same discount is one offer, however different
   assert.equal(mergeSamePageDeals(db, NOW), 1);
   assert.deepEqual(titles(db), ["10% off store-wide welcome offer (code M2SM-VSB4-IM5W)", "15% off cigars (code M2SM-VSB4-IM5W)", "10% off accessories (code ACC10)"]);
   assert.equal((db.prepare("SELECT first_seen_at FROM deals WHERE id = ?").get(newer) as any).first_seen_at, "2026-12-02T15:00:00Z");
+});
+
+test("deals that drop out of a shop's emails teach the estimates", () => {
+  const db = db0();
+  const dom = "shop.example";
+  const first = msg(db, "2026-11-01T14:00:00Z", "extracted", dom);
+  // Five deals that each ran 3 days in the shop's running list, then dropped out; no end dates stated.
+  for (let i = 0; i < 5; i++) {
+    const start = new Date(Date.UTC(2026, 10, 20 + i, 14));
+    deal(db, { title: `regular ${i}`, first: start.toISOString(), last: new Date(start.getTime() + 3 * 86_400_000).toISOString(), mails: 4, retailer: "Shop", message: first, page: null });
+  }
+  for (let h = 0; h < 4; h++) msg(db, `2026-12-0${2 + h}T09:00:00Z`, "extracted", dom);
+  const s = loadEndStats(db, new Date("2026-12-04T15:00:00Z"), "America/New_York");
+  assert.deepEqual([s.byRetailer.get("Shop")?.days, s.byRetailer.get("Shop")?.basis, s.byRetailer.get("Shop")?.n], [3, "history", 5]);
 });

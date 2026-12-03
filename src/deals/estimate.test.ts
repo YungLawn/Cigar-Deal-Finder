@@ -141,3 +141,15 @@ test("a monthly offer runs to the end of its month", () => {
   assert.equal(e.label, "Likely ends ~Thu, Dec 31");
   assert.match(e.detail, /Estimate from “Sampler of the Month” in the email/);
 });
+
+test("'last call' wording counts from the email that said it", () => {
+  const at = (o: { first: string; last?: string; title?: string; conditions?: string; ends_text?: string }) =>
+    cueEnd({ first_seen_at: `${o.first}T15:00:00Z`, last_seen_at: `${o.last ?? o.first}T15:00:00Z`, title: o.title ?? "Sale", conditions: o.conditions ?? null, ends_text: o.ends_text ?? null }, TZ);
+  assert.deepEqual(at({ first: "2026-12-01", last: "2026-12-02", ends_text: "LAST CALL" }), { date: "2026-12-03", phrase: "LAST CALL" });
+  assert.equal(at({ first: "2026-11-30", last: "2026-12-03", ends_text: "Only about a day left" })?.date, "2026-12-04");
+  assert.equal(at({ first: "2026-11-30", conditions: "Our Snackables deal closes tomorrow morning" })?.date, "2026-12-01");
+  assert.equal(at({ first: "2026-12-01", title: "Last chance: Padron 1926" })?.date, "2026-12-02");
+  assert.equal(at({ first: "2026-12-01", last: "2026-12-04", ends_text: "Final day!" })?.date, "2026-12-04");
+  assert.equal(at({ first: "2026-12-01", ends_text: "Back for 24 Hours" })?.date, "2026-12-02", "the email's own end wording counts too");
+  assert.equal(at({ first: "2026-12-01", title: "Days of savings", conditions: "a day to remember" }), null);
+});

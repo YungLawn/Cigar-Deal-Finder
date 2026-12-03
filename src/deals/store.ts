@@ -242,7 +242,7 @@ export interface DealFilters {
  * was in several emails (a retailer's running list of current deals) and then drops out of the next
  * few has most likely ended.
  */
-const MAILS_SINCE_SQL = `(SELECT COUNT(*) FROM messages m2
+export const MAILS_SINCE_SQL = `(SELECT COUNT(*) FROM messages m2
   WHERE m2.sender_domain = (SELECT m1.sender_domain FROM messages m1 WHERE m1.id = deals.message_id)
     AND m2.status = 'extracted' AND m2.received_at > deals.last_seen_at)`;
 

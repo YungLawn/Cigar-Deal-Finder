@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { addDays, dayDiff, localDate, appTimeZone } from "../lib/dates";
-import { STALE_AFTER_DAYS } from "./store";
+import { MAILS_SINCE_SQL, STALE_AFTER_DAYS } from "./store";
+import { DROPPED_AFTER_MAILS, DROPPED_MIN_MAILS } from "../lib/ends";
 
 /** How long a retailer's deals typically run, learned from the deals we have seen. */
 export interface RunStats {
@@ -49,17 +50,19 @@ function summarize(stated: number[], stopped: number[], scope: RunStats["scope"]
 /**
  * Learn typical run lengths. Two kinds of evidence, both from deals we already stored:
  *  - stated: the email gave an end date, so length = end date - first day we saw it.
- *  - stopped: no end date was given, and the deal hasn't been advertised for 14+ days, so
- *    length = first to last day advertised (a floor: it ended no earlier than that).
+ *  - stopped: no end date was given, and the deal hasn't been advertised for 14+ days or has dropped
+ *    out of the shop's last few emails, so length = first to last day advertised (a floor: it ended no
+ *    earlier than that).
  * Estimates improve on their own as more mail arrives; nothing is sent to or trained on any model.
  */
 const statsCache = new WeakMap<DatabaseSync, { key: string; stats: EndStats }>();
 
 /** Recomputed only when deals were added or touched (or the day changes); most page loads reuse it. */
 export function loadEndStats(db: DatabaseSync, now: Date = new Date(), tz: string = appTimeZone()): EndStats {
-  const v = db.prepare("SELECT COUNT(*) AS n, MAX(id) AS id, MAX(last_seen_at) AS seen, COUNT(expires_at) AS nx, TOTAL(julianday(expires_at)) AS sx FROM deals").get() as { n: number; id: number | null; seen: string | null; nx: number; sx: number };
+  const v = db.prepare("SELECT COUNT(*) AS n, MAX(id) AS id, MAX(last_seen_at) AS seen, COUNT(expires_at) AS nx, TOTAL(julianday(expires_at)) AS sx, (SELECT COUNT(*) FROM messages WHERE status = 'extracted') AS mails FROM deals").get() as { n: number; id: number | null; seen: string | null; nx: number; sx: number; mails: number };
   // nx/sx change when an end date is added or edited on an existing deal, which touches none of the other columns.
-  const key = `${tz}|${localDate(now, tz)}|${v.n}|${v.id}|${v.seen}|${v.nx}|${v.sx}`;
+  // mails: a new email can show that a deal has dropped out of a shop's list.
+  const key = `${tz}|${localDate(now, tz)}|${v.n}|${v.id}|${v.seen}|${v.nx}|${v.sx}|${v.mails}`;
   const hit = statsCache.get(db);
   if (hit?.key === key) return hit.stats;
   const stats = computeEndStats(db, now, tz);
@@ -71,12 +74,17 @@ function computeEndStats(db: DatabaseSync, now: Date, tz: string): EndStats {
   const staleIso = new Date(now.getTime() - STALE_AFTER_DAYS * 86_400_000).toISOString();
   // Only deals with a stated end, or ones that have stopped appearing, say anything about run length.
   const rows = db
-    .prepare("SELECT retailer, first_seen_at, last_seen_at, expires_at FROM deals WHERE expires_at IS NOT NULL OR last_seen_at < ?")
-    .all(staleIso) as unknown as {
+    .prepare(
+      `SELECT retailer, first_seen_at, last_seen_at, expires_at, mail_count, ${MAILS_SINCE_SQL} AS mails_since FROM deals
+       WHERE expires_at IS NOT NULL OR last_seen_at < ? OR mail_count >= ?`,
+    )
+    .all(staleIso, DROPPED_MIN_MAILS) as unknown as {
     retailer: string;
     first_seen_at: string;
     last_seen_at: string;
     expires_at: string | null;
+    mail_count: number;
+    mails_since: number;
   }[];
   const staleBefore = now.getTime() - STALE_AFTER_DAYS * 86_400_000;
 
@@ -89,7 +97,9 @@ function computeEndStats(db: DatabaseSync, now: Date, tz: string): EndStats {
     if (r.expires_at) {
       const d = dayDiff(first, r.expires_at);
       if (d >= 0 && d <= MAX_DAYS) push(stated, r.retailer, d);
-    } else if (Date.parse(r.last_seen_at) < staleBefore) {
+    } else if (Date.parse(r.last_seen_at) < staleBefore || (r.mail_count >= DROPPED_MIN_MAILS && r.mails_since >= DROPPED_AFTER_MAILS)) {
+      // Stopped: not advertised for STALE_AFTER_DAYS, or dropped out of a shop's running list of deals
+      // (a much tighter reading: it ended between its last email and the next few).
       const d = dayDiff(first, localDate(new Date(r.last_seen_at), tz));
       if (d >= 0 && d <= MAX_DAYS) push(stopped, r.retailer, d);
     }
@@ -170,10 +180,15 @@ export interface EndEstimate {
  * count: a holiday name ("Cyber Monday clearance") or "weekend" says what the sale is called, not when it
  * stops, and retailers routinely extend those. Shipping wording ("ships within 24 hours") doesn't count either.
  */
-export function cueEnd(d: { first_seen_at: string; title?: string; conditions?: string | null }, tz: string = appTimeZone()): { date: string; phrase: string } | null {
-  const text = `${d.title ?? ""} ${d.conditions ?? ""}`;
+export function cueEnd(
+  d: { first_seen_at: string; last_seen_at?: string; title?: string; conditions?: string | null; ends_text?: string | null },
+  tz: string = appTimeZone(),
+): { date: string; phrase: string } | null {
+  const text = `${d.title ?? ""} ${d.conditions ?? ""} ${d.ends_text ?? ""}`;
   if (!text.trim()) return null;
   const first = localDate(new Date(d.first_seen_at), tz);
+  // "Last call" is said in a later email about a deal already running, so it counts from that email.
+  const latest = d.last_seen_at ? localDate(new Date(d.last_seen_at), tz) : first;
 
   const hours = /\b(24|48|72)[- ]?hours?[- ]?(sale|flash|only|deal|event|blowout|special)\b/i.exec(text) ?? /\b(?:for|next|only)\s+(?:the\s+next\s+)?(24|48|72)\s+hours\b/i.exec(text);
   if (hours) return { date: addDays(first, Number(hours[1]) / 24), phrase: hours[0].trim() };
@@ -181,6 +196,10 @@ export function cueEnd(d: { first_seen_at: string; title?: string; conditions?: 
   if (today) return { date: first, phrase: today[0] };
   const flash = /\bflash sale\b/i.exec(text);
   if (flash) return { date: addDays(first, 1), phrase: flash[0] };
+  const lastDay = /\b(last day|final day|ends today|today is the last day)\b/i.exec(text);
+  if (lastDay) return { date: latest, phrase: lastDay[0] };
+  const soon = /\b(last call|last chance|final hours|(?:only\s+)?(?:about\s+)?(?:a|one|1)\s+day\s+left|ends tomorrow|closes tomorrow(?:\s+morning)?)\b/i.exec(text);
+  if (soon) return { date: addDays(latest, 1), phrase: soon[0] };
   const month = monthlyEnd(text, first);
   if (month) return month;
   return null;
@@ -218,7 +237,7 @@ function monthlyEnd(text: string, first: string): { date: string; phrase: string
 
 /** Best guess at the last day of a deal whose email gave no end date; null until there's enough history. */
 export function estimateEnd(
-  d: { retailer: string; first_seen_at: string; last_seen_at: string; expires_at: string | null; title?: string; conditions?: string | null },
+  d: { retailer: string; first_seen_at: string; last_seen_at: string; expires_at: string | null; title?: string; conditions?: string | null; ends_text?: string | null },
   stats: EndStats,
   tz: string = appTimeZone(),
 ): EndEstimate | null {
