@@ -51,6 +51,8 @@ export interface DealRow {
   ended_on: string | null;
   /** When an admin set expires_at by hand (from the shop's own countdown); later emails don't overwrite it. */
   end_set_at: string | null;
+  /** Emails read from this deal's sender since it was last advertised (filled in by searchDeals). */
+  mails_since?: number;
 }
 
 /** Deals with no stated end date are treated as over this long after we last saw them. */
@@ -235,6 +237,15 @@ export interface DealFilters {
   now?: Date;
 }
 
+/**
+ * How many emails with deals the same sender has sent since this deal last appeared in one. A deal that
+ * was in several emails (a retailer's running list of current deals) and then drops out of the next
+ * few has most likely ended.
+ */
+const MAILS_SINCE_SQL = `(SELECT COUNT(*) FROM messages m2
+  WHERE m2.sender_domain = (SELECT m1.sender_domain FROM messages m1 WHERE m1.id = deals.message_id)
+    AND m2.status = 'extracted' AND m2.received_at > deals.last_seen_at)`;
+
 export function isActive(d: Pick<DealRow, "expires_at" | "last_seen_at"> & { ended_on?: string | null }, now: Date): boolean {
   if (d.ended_on) return false;
   if (d.expires_at) return d.expires_at >= localDate(now);
@@ -276,7 +287,7 @@ export function searchDeals(db: DatabaseSync, f: DealFilters = {}): DealRow[] {
   const limit = Math.min(Math.max(f.limit ?? 100, 1), 500);
 
   return db
-    .prepare(`SELECT * FROM deals ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY ${order} LIMIT ${limit}`)
+    .prepare(`SELECT deals.*, ${MAILS_SINCE_SQL} AS mails_since FROM deals ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY ${order} LIMIT ${limit}`)
     .all(...args) as unknown as DealRow[];
 }
 

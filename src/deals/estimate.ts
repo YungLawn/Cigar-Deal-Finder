@@ -107,6 +107,49 @@ function computeEndStats(db: DatabaseSync, now: Date, tz: string): EndStats {
   return { byRetailer, overall, rows: out.sort((a, b) => a.retailer.localeCompare(b.retailer)) };
 }
 
+export interface AccuracyRow {
+  retailer: string;
+  /** Deals with a known end date that were checked. */
+  checked: number;
+  /** How many ended inside the window the other deals would have given. */
+  inWindow: number;
+  /** Median distance, in days, between the typical-run guess and the real end. */
+  typicalMiss: number;
+  /** Guesses that were too early (said over while it ran) and too late. */
+  early: number;
+  late: number;
+}
+
+/**
+ * How good the estimates are, measured on deals whose end date is known (stated in the email or set by
+ * an admin): each one is estimated from the retailer's other known deals only, as if its own end date
+ * had been missing, and compared with what really happened.
+ */
+export function estimateAccuracy(db: DatabaseSync, tz: string = appTimeZone()): AccuracyRow[] {
+  const rows = db.prepare("SELECT retailer, first_seen_at, expires_at FROM deals WHERE expires_at IS NOT NULL").all() as unknown as { retailer: string; first_seen_at: string; expires_at: string }[];
+  const runs = new Map<string, number[]>();
+  for (const r of rows) {
+    const d = dayDiff(localDate(new Date(r.first_seen_at), tz), r.expires_at);
+    if (d >= 0 && d <= MAX_DAYS) runs.set(r.retailer, [...(runs.get(r.retailer) ?? []), d]);
+  }
+  const out: AccuracyRow[] = [];
+  for (const [retailer, xs] of runs) {
+    if (xs.length <= MIN_STATED) continue;
+    let inWindow = 0, early = 0, late = 0;
+    const misses: number[] = [];
+    xs.forEach((actual, i) => {
+      const others = xs.filter((_, j) => j !== i);
+      const s = summarize(others, [], "retailer") as RunStats;
+      if (actual >= Math.min(s.low, s.days) && actual <= Math.max(s.high, s.days)) inWindow++;
+      misses.push(Math.abs(s.days - actual));
+      if (s.days < actual) early++;
+      else if (s.days > actual) late++;
+    });
+    out.push({ retailer, checked: xs.length, inWindow, typicalMiss: median(misses), early, late });
+  }
+  return out.sort((a, b) => a.retailer.localeCompare(b.retailer));
+}
+
 export interface EndEstimate {
   /** YYYY-MM-DD: the most likely last day. */
   date: string;

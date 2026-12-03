@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { mergeSamePageDeals } from "../deals/samePage";
 import type { MailSource } from "../mail/types";
 import type { ToolInputFn } from "../extract/claude";
 import { CLEAN_VERSION, cleanEmail, contentHash } from "../mail/clean";
@@ -34,7 +35,7 @@ export interface PollDeps {
 
 export type PollResult =
   | { busy: true }
-  | { busy: false; fetched: number; added: number; process: ProcessSummary; alerts: number; enrich: EnrichSummary; links: LinkSummary; emails: { sent: number; failed: number } };
+  | { busy: false; fetched: number; added: number; process: ProcessSummary; alerts: number; enrich: EnrichSummary; links: LinkSummary; emails: { sent: number; failed: number }; merged?: number };
 
 function acquireLock(db: DatabaseSync, now: Date): boolean {
   return tx(db, () => {
@@ -109,7 +110,9 @@ export async function runPoll(deps: PollDeps): Promise<PollResult> {
         setState(db, "link_check_error", `${now.toISOString()} ${e instanceof Error ? e.message : String(e)}`);
       }
     }
-    const alerts = createAlerts(db, process.newDealIds, now);
+    // Once links are checked, a deal re-advertised under a new title can be recognised by its page.
+    const merged = mergeSamePageDeals(db, now);
+    const alerts = createAlerts(db, process.newDealIds.filter((id) => db.prepare("SELECT 1 FROM deals WHERE id = ?").get(id)), now);
     const emails = deps.send ? await sendAlertDigests(db, deps.send, { inboxAddress: deps.inboxAddress, baseUrl: deps.baseUrl, now }) : { sent: 0, failed: 0 };
     purgeOldBodies(db, now);
     // Lets SQLite refresh its query statistics and keeps the write-ahead log from growing.
@@ -119,7 +122,7 @@ export async function runPoll(deps: PollDeps): Promise<PollResult> {
       /* best effort */
     }
     setState(db, "last_poll_at", now.toISOString());
-    return { busy: false, fetched: fetched.mails.length, added, process, alerts, enrich, links, emails };
+    return { busy: false, fetched: fetched.mails.length, added, process, alerts, enrich, links, emails, merged };
   } finally {
     db.prepare("DELETE FROM state WHERE key = ?").run(LOCK_KEY);
   }

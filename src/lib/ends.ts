@@ -17,7 +17,13 @@ interface EndFields {
   mail_count: number;
   ended_on?: string | null;
   end_set_at?: string | null;
+  mails_since?: number;
 }
+
+/** A deal seen in at least this many emails is one the shop keeps listing while it runs... */
+export const DROPPED_MIN_MAILS = 3;
+/** ...so missing from this many of the shop's later emails means it has most likely ended. */
+export const DROPPED_AFTER_MAILS = 4;
 
 const prettyDate = (d: string) =>
   new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(`${d}T12:00:00Z`));
@@ -53,6 +59,11 @@ export function describeEnd(d: EndFields, now: Date = new Date(), tz: string = a
 
   const lastSeen = localDate(new Date(d.last_seen_at), tz);
   const age = dayDiff(lastSeen, today);
+
+  // It was a regular in this shop's emails and has dropped out of the latest ones.
+  if (d.mail_count >= DROPPED_MIN_MAILS && (d.mails_since ?? 0) >= DROPPED_AFTER_MAILS) {
+    return { label: "Probably over", detail: `Was in ${d.mail_count} emails, but not in this shop's last ${d.mails_since}; last advertised ${prettyDate(lastSeen)}`, tone: "ended" };
+  }
 
   if (estimate && age <= staleAfterDays) {
     const s = estimate.stats;

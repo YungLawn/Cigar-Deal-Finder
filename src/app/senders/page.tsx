@@ -1,7 +1,7 @@
 import { requireAdmin } from "@/auth/session";
 import { getDb, getState } from "@/db";
 import { guessRetailerName, registrableGuess } from "@/mail/senders";
-import { loadEndStats } from "@/deals/estimate";
+import { estimateAccuracy, loadEndStats } from "@/deals/estimate";
 import { referenceStats } from "@/reference/store";
 import { recentUsage, tokensToday } from "@/ingest/usage";
 import { dailyTokenBudget } from "@/lib/config";
@@ -30,6 +30,7 @@ export default async function Senders({ searchParams }: { searchParams: Promise<
     .all() as unknown as { id: number; from_addr: string; subject: string; detail: string | null }[];
   const lastPoll = getState(db, "last_poll_at");
   const learned = loadEndStats(db);
+  const accuracy = estimateAccuracy(db);
   const ref = referenceStats(db);
   const enrichError = getState(db, "enrich_error");
   const usage = recentUsage(db, 7);
@@ -128,6 +129,26 @@ export default async function Senders({ searchParams }: { searchParams: Promise<
               </tbody>
             </table>
           )}
+          <p style={{ marginTop: 12 }}><strong>How accurate the estimates have been.</strong> Each deal whose end date is known (stated in the email, or set from the shop&apos;s page) is estimated from that retailer&apos;s other known deals, as if its own date were missing, and compared with when it really ended.</p>
+          {accuracy.length === 0 ? (
+            <p className="muted">Not enough deals with known end dates yet (a retailer needs at least 4).</p>
+          ) : (
+            <table className="mini">
+              <thead><tr><th>Retailer</th><th>Deals checked</th><th>Ended inside the window</th><th>Typical miss</th><th>Too early / too late</th></tr></thead>
+              <tbody>
+                {accuracy.map((a) => (
+                  <tr key={a.retailer}>
+                    <td>{a.retailer}</td>
+                    <td>{a.checked}</td>
+                    <td>{a.inWindow} of {a.checked} ({Math.round((a.inWindow / a.checked) * 100)}%)</td>
+                    <td>{a.typicalMiss === 0 ? "same day" : `${a.typicalMiss} day${a.typicalMiss === 1 ? "" : "s"}`}</td>
+                    <td>{a.early} / {a.late}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          <p className="muted small">“Too early” means the typical-run guess said the deal was over while it was still running. Setting real end dates from the shop&apos;s page improves these numbers.</p>
           <p style={{ marginTop: 12 }}><strong>Cigar reference.</strong> {ref.found} {ref.found === 1 ? "cigar" : "cigars"} with a known wrapper ({ref.web} looked up on the web, {ref.imported} imported); {ref.notFound} looked up with no confident answer.</p>
           {enrichError && <p className="error">Last lookup error: {enrichError}</p>}
         </div>

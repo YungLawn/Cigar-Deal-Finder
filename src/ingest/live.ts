@@ -45,6 +45,7 @@ export function describePoll(r: PollResult): string {
     const bad = (r.links.byStatus.mismatch ?? 0) + (r.links.byStatus.dead ?? 0);
     parts.push(`${r.links.checked} links checked${bad ? `, ${bad} look wrong` : ""}`);
   }
+  if (r.merged) parts.push(`${r.merged} duplicate${r.merged === 1 ? "" : "s"} merged (same page)`);
   if (p.saved) parts.push(`${p.saved} skipped without a model call (already read)`);
   if (p.deferred) parts.push(p.budgetReached ? `${p.deferred} left for tomorrow (daily token budget reached)` : `${p.deferred} left for the next check (per-check limit)`);
   if (p.halted) parts.push(`stopped early: ${p.halted}`);
