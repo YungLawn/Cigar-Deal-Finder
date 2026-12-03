@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { getState, setState } from "../db";
 import type { SendFn } from "../alerts/email";
 import { APP_NAME } from "../lib/brand";
+import { alertRecipients } from "../lib/config";
 
 export const STALE_HOURS = 24;
 const HOUR = 3_600_000;
@@ -65,17 +66,26 @@ export function inboxAlertText(h: Health, lastError: string | null): string {
   ].filter((l, i, a) => l || (i > 0 && a[i - 1])).join("\n");
 }
 
-/** Sends one message to every admin. Returns how many went out and to whom; failures are skipped (the banner still shows the problem). */
-export async function emailAdmins(db: DatabaseSync, send: SendFn, subject: string, text: string): Promise<{ sent: number; to: string[]; errors: string[] }> {
-  const admins = db.prepare("SELECT email FROM users WHERE is_admin = 1").all() as unknown as { email: string }[];
+/**
+ * Sends a warning to the addresses in ALERT_TO, or to every admin account's email when it isn't set.
+ * Returns how many went out and to whom; failures are skipped (the banner still shows the problem).
+ */
+export async function emailAdmins(
+  db: DatabaseSync,
+  send: SendFn,
+  subject: string,
+  text: string,
+  env: Record<string, string | undefined> = process.env,
+): Promise<{ sent: number; to: string[]; errors: string[] }> {
+  const recipients = alertRecipients(env) ?? (db.prepare("SELECT email FROM users WHERE is_admin = 1").all() as unknown as { email: string }[]).map((a) => a.email);
   const out = { sent: 0, to: [] as string[], errors: [] as string[] };
-  for (const a of admins) {
+  for (const to of recipients) {
     try {
-      await send({ to: a.email, subject, text });
+      await send({ to, subject, text });
       out.sent++;
-      out.to.push(a.email);
+      out.to.push(to);
     } catch (e) {
-      out.errors.push(`${a.email}: ${e instanceof Error ? e.message : String(e)}`);
+      out.errors.push(`${to}: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
   return out;

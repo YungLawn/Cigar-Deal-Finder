@@ -4,8 +4,9 @@ import { emailAdmins, inboxAlertText, inboxHealth } from "../src/ops/health";
 import { APP_NAME } from "../src/lib/brand";
 
 /**
- * Sends a test copy of the "inbox not checked for a day" alert to every admin, through the same mail
- * login and addresses the real alert uses, and reports what it found. Changes nothing in the database.
+ * Sends a test copy of the "inbox not checked for a day" alert through the same mail login and to the
+ * same addresses the real alert uses (ALERT_TO, or every admin account), and reports what it found.
+ * Changes nothing in the database.
  */
 async function main() {
   const db = getDb();
@@ -24,7 +25,7 @@ async function main() {
     inboxAlertText({ ok: false, lastOk: h.lastOk, hoursSince: 25 }, "(the error would appear here)"),
   ].join("\n");
   const r = await emailAdmins(db, send, `[Test] ${APP_NAME}: inbox not checked for a day`, text);
-  if (r.sent === 0 && r.errors.length === 0) throw new Error("No admin accounts found, so there is nobody to email.");
+  if (r.sent === 0 && r.errors.length === 0) throw new Error("Nobody to email: set ALERT_TO in .env.local, or add an admin account.");
   for (const to of r.to) console.log(`Sent to ${to}`);
   for (const e of r.errors) console.error(`FAILED ${e}`);
   if (r.errors.length) process.exit(1);

@@ -24,6 +24,16 @@ export function cookieSecure(env: Record<string, string | undefined> = process.e
   return /^https:\/\//i.test(env.APP_BASE_URL ?? "");
 }
 
+/**
+ * ALERT_TO: where the app's warning emails go (inbox not read for a day, deals not being read), as one
+ * address or several separated by commas. Unset means every admin account's email. Addresses that
+ * don't look like email addresses are ignored.
+ */
+export function alertRecipients(env: Record<string, string | undefined> = process.env): string[] | null {
+  const list = (env.ALERT_TO ?? "").split(",").map((s) => s.trim().toLowerCase()).filter((s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s));
+  return list.length ? [...new Set(list)] : null;
+}
+
 /** DAILY_TOKEN_BUDGET: the most model tokens (input + output) to spend per day, or null for no limit. */
 export function dailyTokenBudget(env: Record<string, string | undefined> = process.env): number | null {
   const n = Number(env.DAILY_TOKEN_BUDGET);

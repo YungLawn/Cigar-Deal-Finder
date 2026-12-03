@@ -127,7 +127,8 @@ Set `POLL_EVERY_MINUTES` to have the running server check automatically.
 - A backup of the database is written once a day to `data/backups` next to the database (set `BACKUP_DIR` to put it elsewhere, such as a synced folder) and the newest 7 are kept. `npm run backup:snapshot` adds a timestamped `pre-deploy-*` copy each time it is run (the newest 10 are kept), for taking a fresh copy just before an update. They are ordinary SQLite files: to restore, stop the app and copy one over `app.db`.
 - If no inbox check has worked for 24 hours, admins are emailed (once a day, with the last error) and see a red banner in the app. The email uses the same Gmail login, so the banner is the backstop if that login is what broke.
 - If the inbox can be read but the deals in it can't (an Anthropic key that was revoked, credit that ran out, the service being down) for 6 hours, admins are emailed "deals not being read" with the reason, once a day while it lasts. Inbox checks still succeed in that case, so the 24-hour alert would never fire.
-- `npm run alert:test` sends a test copy of the inbox alert to every admin through the same mail login, and prints the current inbox and deal-reading status. It changes nothing.
+- Warnings go to the addresses in `ALERT_TO` (comma-separated) in `.env.local`, or to every admin account's email when it isn't set. Use an inbox someone reads, not the inbox the app reads.
+- `npm run alert:test` sends a test copy of the inbox alert to the same addresses through the same mail login, and prints the current inbox and deal-reading status. It changes nothing.
 - These run after every inbox check, whether it worked or not, so keep `POLL_EVERY_MINUTES` set or schedule `npm run poll`.
 
 ## Alerts

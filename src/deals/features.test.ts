@@ -295,8 +295,15 @@ test("health: deals that can't be read for 6 hours email the admins once a day, 
   db.prepare("DELETE FROM state WHERE key IN ('model_halt', 'model_halt_since')").run();
   assert.equal(await alertIfModelHalted(db, send, { now: hour(40) }), false);
   assert.equal(getState(db, "model_alert_at"), null, "recovery clears the reminder clock");
+  const plain: string[] = [];
+  const record = async (m: { to: string }) => void plain.push(m.to);
+  await emailAdmins(db, record, "s", "t", { ALERT_TO: " Me@Home.example, nope, me@home.example ,other@x.org" });
+  assert.deepEqual(plain, ["me@home.example", "other@x.org"], "ALERT_TO replaces the admin addresses; bad and repeated entries are skipped");
+  plain.length = 0;
+  await emailAdmins(db, record, "s", "t", { ALERT_TO: "" });
+  assert.deepEqual(plain, ["a@x.com"], "unset: every admin account");
   const failing = async () => { throw new Error("SMTP down"); };
-  const r = await emailAdmins(db, failing, "s", "t");
+  const r = await emailAdmins(db, failing, "s", "t", {});
   assert.deepEqual([r.sent, r.errors.length], [0, 1]);
 });
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.11.1 — Choose where warnings go (2026-12-03)
+- **`ALERT_TO` setting.** The app's warning emails (inbox not read for a day, deals not being read) go to the addresses in `ALERT_TO` in `.env.local` (one, or several separated by commas). When it isn't set they go to every admin account's email, as before. This lets the admin account keep using the promo inbox while warnings reach an inbox someone reads. Entries that aren't email addresses are ignored. Watch alerts (new deals) still go to each person's account email.
+- `npm run alert:test` uses the same addresses.
+- 185 tests.
+
 ## 1.11.0 — Testable alerts, and an alert when deals stop being read (2026-12-03)
 - **`npm run alert:test`** sends a test copy of the "inbox not checked for a day" alert to every admin, through the same mail login and addresses the real alert uses, so it can be checked without breaking anything. It also prints when the inbox was last checked successfully and whether deals are being read. It changes nothing in the database and reports each address it sent to, or why a send failed.
 - **"Deals not being read" email.** When the inbox can be read but its deals can't (an Anthropic key that was revoked, credit that ran out, or the service being down), inbox checks still succeed, so the 24-hour inbox alert never fired; only the Senders page showed it. Admins are now emailed once this has lasted 6 hours, with the reason, and once a day while it lasts. It resets as soon as an email is read again.
