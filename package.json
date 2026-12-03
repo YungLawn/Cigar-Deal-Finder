@@ -1,6 +1,6 @@
 {
   "name": "smoke-signal",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -10,6 +10,7 @@
     "poll": "tsx --env-file-if-exists=.env.local scripts/poll.ts",
     "mail:check": "tsx --env-file-if-exists=.env.local scripts/mail-check.ts",
     "backup": "tsx --env-file-if-exists=.env.local scripts/backup.ts",
+    "backup:snapshot": "tsx --env-file-if-exists=.env.local scripts/backup.ts --snapshot",
     "user:reset": "tsx --env-file-if-exists=.env.local scripts/user-reset.ts",
     "user:add": "tsx --env-file-if-exists=.env.local scripts/user-add.ts",
     "typecheck": "tsc --noEmit",

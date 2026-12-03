@@ -19,7 +19,7 @@ Retailer newsletters ─▶ Gmail inbox ─IMAP─▶ trust checks ─▶ cleanu
 - **Features (`src/app`, `src/alerts`, `src/links`):** search and filters, a compare page, price history with a "lowest we've seen" badge, watches with in-app and email alerts, an automatic link checker, and "looks wrong?" reports for admins.
 - **Accounts and safety (`src/auth`, `src/proxy.ts`):** scrypt passwords, hashed session tokens, sign in by username or email, per-account and per-address login limits, a request limit, a per-request Content-Security-Policy nonce, and a 21+ agreement with a terms page.
 - **Operations (`src/ops`):** a daily database backup, an email and banner when inbox checking has failed for a day, and cost guards (a cap on model calls per check and a daily token budget).
-- **Tests:** 154 automated tests (`npm test`) cover the extraction rules, matching, accounts and limits using fake mail and a fake model.
+- **Tests:** 159 automated tests (`npm test`) cover the extraction rules, matching, accounts and limits using fake mail and a fake model.
 
 ## Setup
 
@@ -67,6 +67,7 @@ Open http://localhost:3000 (Deals and Compare are open to visitors), sign in wit
 | `npm run mail:check` | Verify the Gmail connection and see recent messages. |
 | `npm run user:add` | Create a user from the command line (admins can also use the People page). |
 | `npm run backup` | Write today's database backup now. |
+| `npm run backup:snapshot` | Write an extra timestamped backup now (run it before updating). |
 | `npm test` / `npm run typecheck` | Tests / types. |
 
 Set `POLL_EVERY_MINUTES` to have the running server check automatically.
@@ -101,7 +102,7 @@ Set `POLL_EVERY_MINUTES` to have the running server check automatically.
 
 ## Security notes
 - **Sessions and cookies:** random 256-bit tokens, stored only as hashes; cookies are HttpOnly, SameSite=Lax, and Secure automatically when `APP_BASE_URL` is an https address (HSTS is sent then too). Passwords use scrypt, run off the main thread.
-- **Pages:** every response carries a Content-Security-Policy with a fresh script nonce (`src/proxy.ts`), so only the app's own scripts run; also anti-framing, no-sniff and referrer headers. Nothing from an email is rendered as HTML, and only `http(s)` links are ever kept.
+- **Pages:** every response carries a Content-Security-Policy with a fresh script nonce (`src/proxy.ts`), so only the app's own scripts run; also anti-framing, no-sniff and referrer headers. Nothing from an email is rendered as HTML, and only `http(s)` links are ever kept. Links shown on the pages are the checked destination with tracking parameters removed, never the email's own tracking link (see `src/lib/publicLink.ts`); visitors who aren't signed in see a link only once it has been checked.
 - **Email as untrusted input:** sender allowlist plus Gmail's authentication result; the model never sees URLs and its output is strictly validated.
 - **Link checker:** public web addresses only (internal addresses are refused, including after redirects and at connection time), web ports only, no credentials in URLs, limited redirects, a 10 s overall deadline, and a size cap measured after decompression.
 - **Data:** the database file is made owner-only where the OS supports it; `.env.local` and `data/` are git-ignored. Every admin action checks the admin role on the server.
@@ -118,7 +119,7 @@ Set `POLL_EVERY_MINUTES` to have the running server check automatically.
 - Friends can use "Looks wrong?" on any deal. Open reports show on the admin's **Reports** page (with a count in the menu); a reported deal drops out of Compare until you close the report.
 
 ## Backups and health
-- A backup of the database is written once a day to `data/backups` next to the database (set `BACKUP_DIR` to put it elsewhere, such as a synced folder) and the newest 7 are kept. They are ordinary SQLite files: to restore, stop the app and copy one over `app.db`.
+- A backup of the database is written once a day to `data/backups` next to the database (set `BACKUP_DIR` to put it elsewhere, such as a synced folder) and the newest 7 are kept. `npm run backup:snapshot` adds a timestamped `pre-deploy-*` copy each time it is run (the newest 10 are kept), for taking a fresh copy just before an update. They are ordinary SQLite files: to restore, stop the app and copy one over `app.db`.
 - If no inbox check has worked for 24 hours, admins are emailed (once a day, with the last error) and see a red banner in the app. The email uses the same Gmail login, so the banner is the backstop if that login is what broke.
 - Both run after every inbox check, whether it worked or not, so keep `POLL_EVERY_MINUTES` set or schedule `npm run poll`.
 

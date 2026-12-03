@@ -4,6 +4,7 @@ import { listAlerts, listWatches } from "@/alerts/engine";
 import { formatPrice } from "@/lib/format";
 import { describeEnd } from "@/lib/ends";
 import { estimateEnd, loadEndStats } from "@/deals/estimate";
+import { publicLink } from "@/lib/publicLink";
 import { addWatchAction, deleteWatchAction, markReadAction, toggleWatchAction } from "../actions";
 
 export default async function Alerts({ searchParams }: { searchParams: Promise<{ q?: string; error?: string }> }) {
@@ -41,7 +42,7 @@ export default async function Alerts({ searchParams }: { searchParams: Promise<{
             <div>
               <h3>{a.deal.title}</h3>
               <p className="muted">Watch “{a.watch_label}” · {a.deal.retailer} · {a.created_at.slice(0, 10)}</p>
-              {a.deal.url && <p className="actions"><a href={a.deal.url} target="_blank" rel="noopener noreferrer nofollow">View at {a.deal.retailer} ↗</a></p>}
+              {publicLink(a.deal, true) && <p className="actions"><a href={publicLink(a.deal, true) ?? undefined} target="_blank" rel="noopener noreferrer nofollow">View at {a.deal.retailer} ↗</a></p>}
               {a.deal.promo_code && <p>Code <code>{a.deal.promo_code}</code></p>}
               {(() => { const e = describeEnd(a.deal, new Date(), undefined, undefined, estimateEnd(a.deal, stats)); return <p className={`ends ${e.tone}`}><strong>{e.label}</strong><span className="muted"> · {e.detail}</span></p>; })()}
             </div>

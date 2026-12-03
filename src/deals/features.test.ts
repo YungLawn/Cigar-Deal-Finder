@@ -11,7 +11,7 @@ import { compareProducts } from "./compare";
 import { flagDeal, listOpenFlags, resolveFlagsForDeal, openFlagCount } from "./flags";
 import { sendAlertDigests } from "../alerts/email";
 import { addWatch, createAlerts } from "../alerts/engine";
-import { backupDatabase } from "../ops/backup";
+import { backupDatabase, snapshotDatabase } from "../ops/backup";
 import { alertIfUnhealthy, inboxHealth } from "../ops/health";
 import { acceptTerms, createUser, listUsers, removeUser, resetPasswordById, setEmailMode, changePassword, login } from "../auth/service";
 import { allowRequest, rateLimitPerMinute, resetRateLimits } from "../lib/ratelimit";
@@ -190,6 +190,33 @@ test("email preferences: instant sends now, daily waits for the morning once a d
   assert.equal(sent.length, before + 1, "the instant user still gets theirs");
   assert.equal((db.prepare("SELECT COUNT(*) AS n FROM alerts WHERE emailed_at IS NULL").get() as any).n, 0, "nothing piles up");
   assert.throws(() => setEmailMode(db, 2, "weekly"), /instant, daily or off/);
+});
+
+test("a snapshot is taken every time, beside the daily copies, and only the newest few are kept", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bk-"));
+  try {
+    const db = setup();
+    upsertDeals(db, 1, "Alpha", [serieV()], NOW);
+    backupDatabase(db, dir, { now: NOW, keep: 2 });
+    const at = (sec: number) => new Date(NOW.getTime() + sec * 1000);
+    const a = snapshotDatabase(db, dir, { now: at(0), keep: 2 });
+    const b = snapshotDatabase(db, dir, { now: at(60), keep: 2 });
+    assert.notEqual(a.made, b.made, "two snapshots on the same day are two files");
+    const c = snapshotDatabase(db, dir, { now: at(120), keep: 2 });
+    assert.equal(c.removed.length, 1, "the oldest snapshot is dropped");
+    const names = fs.readdirSync(dir).sort();
+    assert.equal(names.filter((n) => n.startsWith("pre-deploy-")).length, 2);
+    assert.equal(names.filter((n) => n.startsWith("app-")).length, 1, "daily copies are left alone");
+    assert.ok(names.every((n) => !n.endsWith(".partial")));
+    const copy = openDb(c.made);
+    assert.equal((copy.prepare("SELECT COUNT(*) AS n FROM deals").get() as any).n, 1);
+    copy.close();
+    // Daily rotation must not touch snapshots.
+    backupDatabase(db, dir, { now: day(1), keep: 1 });
+    assert.equal(fs.readdirSync(dir).filter((n) => n.startsWith("pre-deploy-")).length, 2);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("backup writes one copy a day, restores cleanly, keeps only the newest", () => {

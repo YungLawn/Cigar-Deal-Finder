@@ -5,6 +5,7 @@ import { FLAG_REASONS } from "@/deals/flags";
 import { describeEnd } from "@/lib/ends";
 import { estimateEnd, type EndStats } from "@/deals/estimate";
 import { formatPrice } from "@/lib/format";
+import { publicLink } from "@/lib/publicLink";
 import { flagDealAction, watchDealAction } from "./actions";
 import Sparkline from "./Sparkline";
 
@@ -40,6 +41,7 @@ export function PriceHistory({ ctx }: { ctx?: PriceContext }) {
 }
 
 export function DealCard({ d, now, stats, ctx, signedIn, watching, reported, reports }: CardProps) {
+  const href = publicLink(d, signedIn);
   const end = describeEnd(d, now, undefined, undefined, estimateEnd(d, stats));
   return (
     <article className="deal">
@@ -56,10 +58,10 @@ export function DealCard({ d, now, stats, ctx, signedIn, watching, reported, rep
           <span className="muted"> · {end.detail}</span>
         </p>
         {d.promo_code && <p>Code <code>{d.promo_code}</code></p>}
-        {d.kind === "promo" && !d.promo_code && <p className="muted">No code listed in the email{d.url ? "; the offer may apply only through its own link" : ""}</p>}
+        {d.kind === "promo" && !d.promo_code && <p className="muted">No code listed in the email{href ? "; the offer may apply only through its own link" : ""}</p>}
         <PriceHistory ctx={ctx} />
         <div className="actions">
-          {d.url && <a href={d.url} target="_blank" rel="noopener noreferrer nofollow">View at {d.retailer} ↗</a>}
+          {href && <a href={href} target="_blank" rel="noopener noreferrer nofollow">View at {d.retailer} ↗</a>}
           {(d.link_status === "mismatch" || d.link_status === "dead") && (
             <span className="pill warn" title={d.link_note ?? undefined}>{d.link_status === "dead" ? "Link broken" : "Link may be wrong"}</span>
           )}

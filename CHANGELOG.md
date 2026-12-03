@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.0 — Cleaner deal links and a snapshot before every update (2026-12-03)
+- **Deal links no longer carry email tracking codes.** Newsletter links usually contain a code that identifies the subscriber. The app now shows where a link actually leads (the destination the link checker found, not the email's tracking redirect) with campaign, click and recipient-looking parameters removed (`utm_*`, `fbclid`, `mc_eid`, email addresses, long opaque codes and similar). Coupon and product options are kept. Until a link has been checked, visitors who aren't signed in see no "View" link on that deal, and signed-in people get the email link with tracking removed. The original link is still stored for the link checker, and admins still see it on the Reports and Senders pages.
+- **`npm run backup:snapshot`** writes an extra, timestamped copy (`pre-deploy-YYYY-MM-DD-HHMMSS.db`) every time it runs, beside the once-a-day copies, and keeps the newest 10 (`SNAPSHOT_KEEP`). Meant to be run just before updating, so there is always a copy from immediately before a database change. The daily backups are unchanged.
+- 159 tests.
+
 ## 1.2.0 — Browse before signing in, usernames and a greeting (2026-12-03)
 - **Deals and Compare are open to visitors.** Anyone can browse and search deals and compare prices without an account, so the app's value is visible at a glance. Alerts, Account, Log out, Reports, People and Senders appear only after signing in. Visitors see "Sign in to watch" on deals instead of Watch and Report; everything else on those pages still works. Signed-in people who haven't yet accepted the 21+ terms are still sent to `/welcome`; the 21+ notice stays in the footer for everyone.
 - **Usernames.** Every account has a unique username (3-30 letters, numbers, dots, underscores or hyphens; not case-sensitive). Existing accounts get one automatically from their email (for example `sam.smith` from `sam.smith@example.com`, with a number added if taken). Change it on the Account page; admins can pick one when adding a person (`--username` for `npm run user:add`), otherwise one is derived.
