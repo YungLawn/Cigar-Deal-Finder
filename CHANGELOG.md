@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.9.1 — Same coupon code, same offer (2026-12-03)
+- **Two deals from one retailer with the same coupon code for the same discount or price are merged**, however differently the emails title them ("10% off store-wide welcome offer (code M2SM-VSB4-IM5W)" and "10% off your first order (new subscriber code M2SM-VSB4-IM5W)"). Codes are compared ignoring case. The same code for a different discount stays separate, as does a code that comes back after the earlier offer ended. This works without a link check, so it also covers offers whose links open a home page.
+- 182 tests.
+
 ## 1.9.0 — One deal per page, a "dropped out" signal and an accuracy readout (2026-12-03)
 - **The same deal advertised twice is shown once.** When a later email re-headlines a deal or words it differently, it used to be saved as a second deal (two "Romeo Versus The World 5v5 Smash Packs" side by side). After each link check, deals from the same retailer whose links open the same shop page and whose titles mostly match are merged into the newer one, which keeps the current price, title and link. The merged deal counts from its first email, so end-date learning sees the real run length, and watches' alerts follow it. Left alone: home pages, deals with clearly different titles on a shared page, and a page that comes back after its earlier run ended (its stated end passed, it was marked ended, or it went unadvertised for more than 4 days). The check log shows "n duplicates merged (same page)".
 - **A deal that drops out of a shop's emails reads "Probably over".** Some retailers keep listing their current deals in every email. A deal that was in at least 3 of a sender's emails and is missing from that sender's last 4 emails with deals now reads "Probably over · Was in 7 emails, but not in this shop's last 4". Emails without deals and other senders don't count, and a deal seen in only one or two emails is unaffected. A stated or admin-set end date still wins.

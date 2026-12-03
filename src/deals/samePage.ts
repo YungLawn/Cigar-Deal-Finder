@@ -18,11 +18,18 @@ interface Row {
   expires_at: string | null;
   end_set_at: string | null;
   ended_on: string | null;
-  link_final_url: string;
+  link_final_url: string | null;
+  link_url: string | null;
+  url: string | null;
+  promo_code: string | null;
+  discount_pct: number | null;
+  sale_price_cents: number | null;
 }
 
 /** The shop page a deal's link was found to open, without query or fragment; null for a home page. */
 function pageOf(r: Row): string | null {
+  // Only a check made on the deal's current link says where it leads now.
+  if (!r.link_final_url || r.link_url !== r.url) return null;
   const clean = cleanUrl(r.link_final_url);
   if (!clean) return null;
   try {
@@ -34,6 +41,13 @@ function pageOf(r: Row): string | null {
   }
 }
 
+/** The same coupon code for the same discount or price is the same offer, however the emails word it. */
+function codeOf(r: Row): string | null {
+  const code = r.promo_code?.trim().toUpperCase();
+  if (!code || code.length < 4) return null;
+  return `${r.retailer.toLowerCase()}|${code}|${r.sale_price_cents ?? ""}|${r.discount_pct ?? ""}`;
+}
+
 /** Most of the shorter title's distinctive words appear in the longer one. */
 function similarTitles(a: string, b: string): boolean {
   const x = coreTokens(a);
@@ -43,10 +57,11 @@ function similarTitles(a: string, b: string): boolean {
 }
 
 /**
- * Two deals from one retailer whose links open the same shop page, with similar titles, are one deal
- * advertised twice (a later email re-headlines it, or words it differently, so it was saved as a new
- * row). They are merged into the newer row, which carries the current price, title and link, while
- * the run is counted from the first email, so end-date learning sees its real length. A page that comes
+ * Two deals from one retailer are one deal advertised twice when their links open the same shop page
+ * and their titles are similar, or when they carry the same coupon code for the same discount or price
+ * ("10% off store-wide welcome offer" and "10% off your first order", both code M2SM-...). A later
+ * email re-headlined it or worded it differently, so it was saved as a new row. The two are merged into the newer row, which carries the current price, title and link, while
+ * the run is counted from the first email, so end-date learning sees its real length. A page or code that comes
  * back after the earlier run ended (stated end passed, marked ended, or unadvertised for more than
  * MAX_GAP_DAYS) is a new run and is left alone, as are home pages. Returns how many rows were merged away.
  */
@@ -54,16 +69,12 @@ export function mergeSamePageDeals(db: DatabaseSync, now: Date = new Date()): nu
   const since = new Date(now.getTime() - 30 * DAY).toISOString();
   const rows = db
     .prepare(
-      `SELECT id, retailer, title, first_seen_at, last_seen_at, mail_count, expires_at, end_set_at, ended_on, link_final_url FROM deals
-       WHERE hidden = 0 AND link_final_url IS NOT NULL AND link_url = url AND last_seen_at >= ?
+      `SELECT id, retailer, title, first_seen_at, last_seen_at, mail_count, expires_at, end_set_at, ended_on, link_final_url, link_url, url,
+         promo_code, discount_pct, sale_price_cents FROM deals
+       WHERE hidden = 0 AND last_seen_at >= ?
        ORDER BY first_seen_at, id`,
     )
     .all(since) as unknown as Row[];
-  const byPage = new Map<string, Row[]>();
-  for (const r of rows) {
-    const p = pageOf(r);
-    if (p) byPage.set(p, [...(byPage.get(p) ?? []), r]);
-  }
 
   const update = db.prepare(
     `UPDATE deals SET first_seen_at = ?, last_seen_at = MAX(last_seen_at, ?), mail_count = mail_count + ?,
@@ -74,36 +85,48 @@ export function mergeSamePageDeals(db: DatabaseSync, now: Date = new Date()): nu
   const moveFlags = db.prepare("UPDATE deal_flags SET deal_id = ? WHERE deal_id = ?");
   const drop = db.prepare("DELETE FROM deals WHERE id = ?");
 
+  const gone = new Set<number>();
   let merged = 0;
-  for (const group of byPage.values()) {
-    if (group.length < 2) continue;
-    const alive = [...group];
-    for (let i = 1; i < alive.length; i++) {
-      const b = alive[i];
-      const j = alive.slice(0, i).findIndex((a) => {
-        if (!similarTitles(a.title, b.title) || a.ended_on) return false;
-        if (a.expires_at && a.expires_at < localDate(new Date(b.first_seen_at))) return false;
-        return Date.parse(b.first_seen_at) - Date.parse(a.last_seen_at) <= MAX_GAP_DAYS * DAY;
-      });
-      if (j < 0) continue;
-      const a = alive[j];
-      // An end date an admin set wins; otherwise the newer email's stated date, else the older one's.
-      const [expires, setAt] = b.end_set_at ? [b.expires_at, b.end_set_at] : a.end_set_at ? [a.expires_at, a.end_set_at] : [b.expires_at ?? a.expires_at, null];
-      tx(db, () => {
-        update.run(a.first_seen_at < b.first_seen_at ? a.first_seen_at : b.first_seen_at, a.last_seen_at, a.mail_count, expires, setAt, a.id, b.id);
-        moveAlerts.run(b.id, a.id);
-        moveFlags.run(b.id, a.id);
-        drop.run(a.id);
-      });
-      b.first_seen_at = a.first_seen_at < b.first_seen_at ? a.first_seen_at : b.first_seen_at;
-      b.mail_count += a.mail_count;
-      if (a.last_seen_at > b.last_seen_at) b.last_seen_at = a.last_seen_at;
-      b.expires_at = expires;
-      b.end_set_at = setAt;
-      alive.splice(j, 1);
-      i--;
-      merged++;
+  const pass = (keyOf: (r: Row) => string | null, alike: (a: Row, b: Row) => boolean) => {
+    const groups = new Map<string, Row[]>();
+    for (const r of rows) {
+      if (gone.has(r.id)) continue;
+      const k = keyOf(r);
+      if (k) groups.set(k, [...(groups.get(k) ?? []), r]);
     }
-  }
+    for (const group of groups.values()) {
+      if (group.length < 2) continue;
+      const alive = [...group];
+      for (let i = 1; i < alive.length; i++) {
+        const b = alive[i];
+        const j = alive.slice(0, i).findIndex((a) => {
+          if (!alike(a, b) || a.ended_on) return false;
+          if (a.expires_at && a.expires_at < localDate(new Date(b.first_seen_at))) return false;
+          return Date.parse(b.first_seen_at) - Date.parse(a.last_seen_at) <= MAX_GAP_DAYS * DAY;
+        });
+        if (j < 0) continue;
+        const a = alive[j];
+        // An end date an admin set wins; otherwise the newer email's stated date, else the older one's.
+        const [expires, setAt] = b.end_set_at ? [b.expires_at, b.end_set_at] : a.end_set_at ? [a.expires_at, a.end_set_at] : [b.expires_at ?? a.expires_at, null];
+        tx(db, () => {
+          update.run(a.first_seen_at < b.first_seen_at ? a.first_seen_at : b.first_seen_at, a.last_seen_at, a.mail_count, expires, setAt, a.id, b.id);
+          moveAlerts.run(b.id, a.id);
+          moveFlags.run(b.id, a.id);
+          drop.run(a.id);
+        });
+        b.first_seen_at = a.first_seen_at < b.first_seen_at ? a.first_seen_at : b.first_seen_at;
+        b.mail_count += a.mail_count;
+        if (a.last_seen_at > b.last_seen_at) b.last_seen_at = a.last_seen_at;
+        b.expires_at = expires;
+        b.end_set_at = setAt;
+        gone.add(a.id);
+        alive.splice(j, 1);
+        i--;
+        merged++;
+      }
+    }
+  };
+  pass(pageOf, (a, b) => similarTitles(a.title, b.title));
+  pass(codeOf, () => true);
   return merged;
 }

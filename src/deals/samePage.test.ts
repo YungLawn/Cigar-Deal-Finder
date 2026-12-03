@@ -94,3 +94,19 @@ test("accuracy: each known end date is checked against the retailer's other deal
   assert.deepEqual([a.early, a.late], [1, 1]);
   assert.equal(estimateAccuracy(db, "America/New_York").length, 1, "a retailer with too few known dates is left out");
 });
+
+test("the same coupon code for the same discount is one offer, however differently it's titled", () => {
+  const db = db0();
+  const promo = (title: string, first: string, code: string, pct: number) => {
+    const id = deal(db, { title, first, expires: "2026-12-05", retailer: "Gothamcigars", page: null });
+    db.prepare("UPDATE deals SET promo_code = ?, discount_pct = ?, sale_price_cents = NULL, kind = 'promo' WHERE id = ?").run(code, pct, id);
+    return id;
+  };
+  promo("10% off your first order (new subscriber code M2SM-VSB4-IM5W)", "2026-12-02T15:00:00Z", "M2SM-VSB4-IM5W", 10);
+  const newer = promo("10% off store-wide welcome offer (code M2SM-VSB4-IM5W)", "2026-12-03T15:00:00Z", "m2sm-vsb4-im5w", 10);
+  promo("15% off cigars (code M2SM-VSB4-IM5W)", "2026-12-03T16:00:00Z", "M2SM-VSB4-IM5W", 15); // same code, different discount
+  promo("10% off accessories (code ACC10)", "2026-12-03T16:00:00Z", "ACC10", 10);
+  assert.equal(mergeSamePageDeals(db, NOW), 1);
+  assert.deepEqual(titles(db), ["10% off store-wide welcome offer (code M2SM-VSB4-IM5W)", "15% off cigars (code M2SM-VSB4-IM5W)", "10% off accessories (code ACC10)"]);
+  assert.equal((db.prepare("SELECT first_seen_at FROM deals WHERE id = ?").get(newer) as any).first_seen_at, "2026-12-02T15:00:00Z");
+});
