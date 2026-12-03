@@ -79,7 +79,8 @@ CREATE TABLE IF NOT EXISTS deals (
   link_title           TEXT,
   link_note            TEXT,
   product_key          TEXT,
-  hidden               INTEGER NOT NULL DEFAULT 0
+  hidden               INTEGER NOT NULL DEFAULT 0,
+  ended_on             TEXT
 );
 
 -- Banner images the model has already read, so a repeated banner is never paid for twice.
@@ -186,7 +187,7 @@ const DEAL_COLUMNS = [
   "id", "retailer", "message_id", "title", "brand", "line", "vitola", "kind", "pack_label", "pack_size", "sale_price_cents",
   "original_price_cents", "unit_price_cents", "discount_pct", "promo_code", "conditions", "expires_at", "url", "search_text",
   "dedupe_key", "first_seen_at", "last_seen_at", "mail_count", "wrapper", "vitola_group", "wrapper_group", "ends_text", "attrs_source", "image_url",
-  "link_status", "link_checked_at", "link_url", "link_final_url", "link_title", "link_note", "product_key", "hidden",
+  "link_status", "link_checked_at", "link_url", "link_final_url", "link_title", "link_note", "product_key", "hidden", "ended_on",
 ];
 
 const DEAL_INDEXES = `
@@ -228,7 +229,7 @@ function migrate(db: DatabaseSync): void {
   db.exec("CREATE INDEX IF NOT EXISTS idx_messages_hash ON messages(content_hash)");
 
   const dealCols = columnsOf(db, "deals");
-  for (const col of ["wrapper", "vitola_group", "wrapper_group", "ends_text", "attrs_source", "image_url", "link_status", "link_checked_at", "link_url", "link_final_url", "link_title", "link_note", "product_key"]) {
+  for (const col of ["wrapper", "vitola_group", "wrapper_group", "ends_text", "attrs_source", "image_url", "link_status", "link_checked_at", "link_url", "link_final_url", "link_title", "link_note", "product_key", "ended_on"]) {
     if (!dealCols.includes(col)) db.exec(`ALTER TABLE deals ADD COLUMN ${col} TEXT`);
   }
   if (!dealCols.includes("hidden")) db.exec("ALTER TABLE deals ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0");

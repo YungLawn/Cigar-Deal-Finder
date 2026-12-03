@@ -120,7 +120,7 @@ Set `POLL_EVERY_MINUTES` to have the running server check automatically.
 - **Compare** matches deals by brand, line and size. It is deliberately strict: a deal with no line or no size is never compared, so a "best price" is never a guess. Different wrappers of the same line are separate cigars.
 - The price line and "Lowest we've seen" badge on a deal use every price recorded for that cigar. The badge needs at least three earlier prices spanning a week or more.
 - The "↓ n% since last time" marker compares a deal with the same shop's previous price for the same cigar and wrapper, and appears for drops of 5% or more.
-- Friends can use "Looks wrong?" on any deal. Open reports show on the admin's **Reports** page (with a count in the menu); a reported deal drops out of Compare until you close the report.
+- Friends can use "Looks wrong?" on any deal. Open reports show on the admin's **Reports** page (with a count in the menu); a reported deal drops out of Compare until you close the report. A report is closed with "Mark fixed", "Dismiss", "Mark ended" (the deal moves to the ended deals without a guessed end date, so end-date estimates are not skewed) or "Hide deal".
 
 ## Backups and health
 - A backup of the database is written once a day to `data/backups` next to the database (set `BACKUP_DIR` to put it elsewhere, such as a synced folder) and the newest 7 are kept. `npm run backup:snapshot` adds a timestamped `pre-deploy-*` copy each time it is run (the newest 10 are kept), for taking a fresh copy just before an update. They are ordinary SQLite files: to restore, stop the app and copy one over `app.db`.

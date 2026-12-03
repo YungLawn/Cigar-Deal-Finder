@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.0 — "Mark ended" for reported deals (2026-12-03)
+- **Reports page: "Mark ended".** For a deal reported as over (for example its sale page is gone) when the email gave no end date. The deal leaves the current deals, Compare and the filter lists, and reads **"Ended · Marked over Thu, Dec 3; the exact end date is unknown"**. It still appears with "Show ended" and keeps its place in price history. Unlike "Hide deal", nothing is removed.
+- **No end date is guessed.** Marking a deal ended records only the day it was marked, not an end date, so it teaches the end-date estimates nothing: a guessed date would make a retailer's typical run look shorter than it is.
+- If a later email advertises the same deal again, the mark is cleared and the deal is current again.
+- Database: a new `ended_on` column on deals, added automatically on first start.
+- 170 tests.
+
 ## 1.5.2 — End-date estimates refresh when an end date is edited (2026-12-03)
 - **Fix:** the learned run lengths were reused until a deal was added or re-seen, so end dates recorded directly on existing deals did not change estimates until the next new email or a restart. They now refresh as soon as any end date is added or changed.
 - 167 tests.

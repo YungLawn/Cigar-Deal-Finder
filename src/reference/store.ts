@@ -37,7 +37,7 @@ function candidates(db: DatabaseSync, now: Date): Candidate[] {
       `SELECT id, title, brand, line, vitola_group FROM deals
        WHERE kind = 'cigar' AND brand IS NOT NULL AND brand != '' AND (line IS NOT NULL OR vitola_group IS NOT NULL)
          AND wrapper_group IS NULL AND attrs_source IS NULL
-         AND ((expires_at IS NOT NULL AND expires_at >= ?) OR (expires_at IS NULL AND last_seen_at >= ?))
+         AND ended_on IS NULL AND ((expires_at IS NOT NULL AND expires_at >= ?) OR (expires_at IS NULL AND last_seen_at >= ?))
        ORDER BY id DESC`,
     )
     .all(localDate(now), cutoff) as unknown as Candidate[];

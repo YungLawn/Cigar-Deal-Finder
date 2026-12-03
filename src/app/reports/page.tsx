@@ -10,7 +10,7 @@ export default async function Reports() {
   return (
     <>
       <h2>Reported deals ({flags.length})</h2>
-      <p className="muted">Reports from friends about deals that were read wrongly. A reported deal is left out of the compare page until you close the report. “Hide deal” also removes it from the deals list.</p>
+      <p className="muted">Reports from friends about deals that were read wrongly. A reported deal is left out of the compare page until you close the report. “Mark ended” moves it to the ended deals (for a sale whose page is gone; no end date is guessed, so estimates aren’t skewed). “Hide deal” removes it from the site.</p>
       {flags.length === 0 && <div className="panel"><p>No open reports.</p></div>}
       {flags.map((f) => (
         <article key={f.id} className="deal">
@@ -29,11 +29,11 @@ export default async function Reports() {
             </p>
           </div>
           <div className="stack">
-            {(["fixed", "dismissed", "hidden"] as const).map((r) => (
+            {(["fixed", "dismissed", "ended", "hidden"] as const).map((r) => (
               <form key={r} action={resolveFlagAction}>
                 <input type="hidden" name="deal" value={f.deal.id} />
                 <input type="hidden" name="resolution" value={r} />
-                <button className={r === "hidden" ? "linklike danger" : "linklike"}>{r === "fixed" ? "Mark fixed" : r === "dismissed" ? "Dismiss" : "Hide deal"}</button>
+                <button className={r === "hidden" ? "linklike danger" : "linklike"}>{r === "fixed" ? "Mark fixed" : r === "dismissed" ? "Dismiss" : r === "ended" ? "Mark ended" : "Hide deal"}</button>
               </form>
             ))}
           </div>

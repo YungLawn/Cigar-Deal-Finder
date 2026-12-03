@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { DealRow } from "./store";
+import { localDate } from "../lib/dates";
 
 export const FLAG_REASONS = {
   price: "Wrong price",
@@ -50,13 +51,19 @@ export function listOpenFlags(db: DatabaseSync, limit = 100): FlagView[] {
   return rows.map((r) => ({ id: r.id, reason: r.reason, note: r.note, created_at: r.created_at, reporter: r.reporter, reports: r.reports, deal: r as unknown as DealRow }));
 }
 
-export type Resolution = "fixed" | "dismissed" | "hidden";
+export type Resolution = "fixed" | "dismissed" | "ended" | "hidden";
 
-/** Closes every open report on the deal. "hidden" also takes the deal off the site. */
+/**
+ * Closes every open report on the deal. "hidden" also takes the deal off the site. "ended" marks the
+ * deal over as of today: it leaves the current deals (it still shows with "Show ended" and keeps its
+ * price history), and no end date is recorded, because the real last day is unknown and a guess would
+ * teach the end-date estimates a run length that never happened.
+ */
 export function resolveFlagsForDeal(db: DatabaseSync, dealId: number, resolution: Resolution, now: Date): void {
-  if (!["fixed", "dismissed", "hidden"].includes(resolution)) throw new Error("Unknown resolution.");
+  if (!["fixed", "dismissed", "ended", "hidden"].includes(resolution)) throw new Error("Unknown resolution.");
   db.prepare("UPDATE deal_flags SET resolved_at = ?, resolution = ? WHERE deal_id = ? AND resolved_at IS NULL").run(now.toISOString(), resolution, dealId);
   if (resolution === "hidden") db.prepare("UPDATE deals SET hidden = 1 WHERE id = ?").run(dealId);
+  if (resolution === "ended") db.prepare("UPDATE deals SET ended_on = COALESCE(ended_on, ?) WHERE id = ?").run(localDate(now), dealId);
 }
 
 export function openFlagCount(db: DatabaseSync): number {

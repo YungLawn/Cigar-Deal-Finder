@@ -47,6 +47,8 @@ export interface DealRow {
   product_key: string | null;
   /** 1 when an admin removed the deal after it was reported wrong. */
   hidden: number;
+  /** Day (YYYY-MM-DD) an admin marked the deal over after it was reported; its real end day is unknown. Cleared if it is advertised again. */
+  ended_on: string | null;
 }
 
 /** Deals with no stated end date are treated as over this long after we last saw them. */
@@ -125,7 +127,8 @@ export function upsertDeals(db: DatabaseSync, messageRowId: number, retailer: st
     `UPDATE deals SET last_seen_at = ?, mail_count = mail_count + 1,
        expires_at = COALESCE(?, expires_at), url = COALESCE(?, url),
        promo_code = COALESCE(?, promo_code), conditions = COALESCE(?, conditions),
-       ends_text = COALESCE(?, ends_text), image_url = COALESCE(image_url, ?)
+       ends_text = COALESCE(?, ends_text), image_url = COALESCE(image_url, ?),
+       ended_on = NULL
      WHERE id = ?`,
   );
   const insert = db.prepare(
@@ -204,7 +207,8 @@ export interface DealFilters {
   now?: Date;
 }
 
-export function isActive(d: Pick<DealRow, "expires_at" | "last_seen_at">, now: Date): boolean {
+export function isActive(d: Pick<DealRow, "expires_at" | "last_seen_at"> & { ended_on?: string | null }, now: Date): boolean {
+  if (d.ended_on) return false;
   if (d.expires_at) return d.expires_at >= localDate(now);
   return Date.parse(d.last_seen_at) >= now.getTime() - STALE_AFTER_DAYS * DAY;
 }
@@ -232,7 +236,7 @@ export function searchDeals(db: DatabaseSync, f: DealFilters = {}): DealRow[] {
   if (f.minDiscountPct !== undefined) (where.push("discount_pct IS NOT NULL AND discount_pct >= ?"), args.push(f.minDiscountPct));
   if (f.hideFlagged) where.push("(link_status IS NULL OR link_status NOT IN ('mismatch', 'dead'))");
   if (!f.includeInactive) {
-    where.push("((expires_at IS NOT NULL AND expires_at >= ?) OR (expires_at IS NULL AND last_seen_at >= ?))");
+    where.push("ended_on IS NULL AND ((expires_at IS NOT NULL AND expires_at >= ?) OR (expires_at IS NULL AND last_seen_at >= ?))");
     args.push(localDate(now), new Date(now.getTime() - STALE_AFTER_DAYS * DAY).toISOString());
   }
 
@@ -255,7 +259,7 @@ export interface Facet {
 
 /** The vitolas and wrappers that actually appear in current cigar deals, for the filter dropdowns. */
 export function listFacets(db: DatabaseSync, now: Date = new Date()): { vitolas: Facet[]; wrappers: Facet[] } {
-  const active = "kind = 'cigar' AND hidden = 0 AND ((expires_at IS NOT NULL AND expires_at >= ?) OR (expires_at IS NULL AND last_seen_at >= ?))";
+  const active = "kind = 'cigar' AND hidden = 0 AND ended_on IS NULL AND ((expires_at IS NOT NULL AND expires_at >= ?) OR (expires_at IS NULL AND last_seen_at >= ?))";
   const args = [localDate(now), new Date(now.getTime() - STALE_AFTER_DAYS * DAY).toISOString()];
   const q = (col: string) =>
     db.prepare(`SELECT ${col} AS name, COUNT(*) AS count FROM deals WHERE ${active} AND ${col} IS NOT NULL GROUP BY ${col} ORDER BY count DESC, name`).all(...args) as unknown as Facet[];
@@ -264,7 +268,7 @@ export function listFacets(db: DatabaseSync, now: Date = new Date()): { vitolas:
 
 /** Brands that appear in current deals (any type), spelled the way they most often appear. */
 export function listBrands(db: DatabaseSync, now: Date = new Date()): Facet[] {
-  const active = "hidden = 0 AND ((expires_at IS NOT NULL AND expires_at >= ?) OR (expires_at IS NULL AND last_seen_at >= ?))";
+  const active = "hidden = 0 AND ended_on IS NULL AND ((expires_at IS NOT NULL AND expires_at >= ?) OR (expires_at IS NULL AND last_seen_at >= ?))";
   const args = [localDate(now), new Date(now.getTime() - STALE_AFTER_DAYS * DAY).toISOString()];
   const rows = db
     .prepare(`SELECT brand AS name, COUNT(*) AS count FROM deals WHERE brand IS NOT NULL AND brand != '' AND ${active} GROUP BY brand`)

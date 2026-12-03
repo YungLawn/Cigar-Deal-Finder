@@ -4,7 +4,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { openDb, openMemoryDb, getState, setState } from "../db";
-import { searchDeals, upsertDeals } from "./store";
+import { searchDeals, upsertDeals, listBrands } from "./store";
+import { loadEndStats } from "./estimate";
 import { productKeyFor, unitCents, watchQueryFor, backfillProductKeys } from "./product";
 import { loadHistory, priceContext } from "./history";
 import { compareProducts } from "./compare";
@@ -178,6 +179,40 @@ test("reports: one open report per person per deal, grouped for the admin, and h
   resolveFlagsForDeal(db, id, "hidden", NOW);
   assert.equal(openFlagCount(db), 0);
   assert.equal(searchDeals(db, { now: NOW }).length, 0, "hidden deals leave the list");
+});
+
+test("reports: mark ended takes a deal out of current deals without teaching the estimates a run length", () => {
+  const db = setup();
+  upsertDeals(db, 1, "Alpha", [serieV()], NOW);
+  const id = (db.prepare("SELECT id FROM deals").get() as any).id;
+  const before = JSON.stringify([...loadEndStats(db, NOW).byRetailer]);
+  flagDeal(db, 2, id, "expired", "page is gone", NOW);
+  resolveFlagsForDeal(db, id, "ended", NOW);
+  assert.equal(openFlagCount(db), 0);
+  const row = db.prepare("SELECT ended_on, expires_at, hidden FROM deals WHERE id = ?").get(id) as any;
+  assert.deepEqual([row.ended_on, row.expires_at, row.hidden], ["2026-11-30", null, 0], "no end date is invented and the deal is not hidden");
+  assert.equal(searchDeals(db, { now: NOW }).length, 0, "out of current deals");
+  assert.equal(searchDeals(db, { now: NOW, includeInactive: true }).length, 1, "still listed with ended deals");
+  assert.equal(compareProducts(db, { now: NOW, includeSingle: true }).compared, 0, "out of Compare");
+  assert.equal(listBrands(db, NOW).length, 0, "out of the brand filter");
+  assert.equal(JSON.stringify([...loadEndStats(db, NOW).byRetailer]), before, "learned run lengths unchanged");
+  resolveFlagsForDeal(db, id, "ended", day(2));
+  assert.equal((db.prepare("SELECT ended_on FROM deals WHERE id = ?").get(id) as any).ended_on, "2026-11-30", "marking again keeps the first day");
+  upsertDeals(db, 1, "Alpha", [serieV()], day(3));
+  assert.equal((db.prepare("SELECT ended_on FROM deals WHERE id = ?").get(id) as any).ended_on, null, "advertised again: back in current deals");
+  assert.equal(searchDeals(db, { now: day(3) }).length, 1);
+});
+
+test("an older database gains the ended_on column", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ss-ended-"));
+  const file = path.join(dir, "app.db");
+  const first = openDb(file);
+  first.exec("ALTER TABLE deals DROP COLUMN ended_on");
+  first.close();
+  const db = openDb(file);
+  assert.ok((db.prepare("PRAGMA table_info(deals)").all() as { name: string }[]).some((c) => c.name === "ended_on"));
+  db.close();
+  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 test("email preferences: instant sends now, daily waits for the morning once a day, off stays in-app", async () => {

@@ -43,3 +43,12 @@ test("no stated end: we say so, and only report when it was last advertised", ()
   assert.equal(old.label, "Probably over");
   assert.match(old.detail, /last advertised Sun, Nov 1/);
 });
+
+test("a deal marked over by an admin reads Ended, unless a stated end date had already passed", () => {
+  const now = new Date("2026-12-04T15:00:00Z");
+  const e = describeEnd({ ...base, expires_at: null, ended_on: "2026-12-03" }, now, TZ);
+  assert.deepEqual([e.label, e.tone], ["Ended", "ended"]);
+  assert.match(e.detail, /Marked over Thu, Dec 3; the exact end date is unknown/);
+  assert.equal(describeEnd({ ...base, expires_at: "2026-12-10", ended_on: "2026-12-03" }, now, TZ).label, "Ended", "gone before its stated date");
+  assert.equal(describeEnd({ ...base, expires_at: "2026-12-01", ended_on: "2026-12-03" }, now, TZ).label, "Ended 3 days ago", "the stated date is the better record");
+});

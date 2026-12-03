@@ -48,7 +48,7 @@ export function compareProducts(db: DatabaseSync, opts: CompareOptions = {}): Co
   // Grouping 20,000 deals takes a few hundred milliseconds, so the answer is kept until the data changes.
   const v = db
     .prepare(
-      `SELECT COUNT(*) AS n, MAX(id) AS id, MAX(last_seen_at) AS seen, SUM(hidden) AS hid,
+      `SELECT COUNT(*) AS n, MAX(id) AS id, MAX(last_seen_at) AS seen, SUM(hidden) AS hid, COUNT(ended_on) AS ended,
          SUM(CASE WHEN link_status IN ('mismatch','dead') THEN 1 ELSE 0 END) AS bad,
          (SELECT COUNT(*) FROM deal_flags WHERE resolved_at IS NULL) AS flags, SUM(LENGTH(COALESCE(product_key, ''))) AS keys FROM deals`,
     )
@@ -75,7 +75,7 @@ function computeCompare(db: DatabaseSync, opts: CompareOptions, now: Date): Comp
     `${UNIT_SQL} IS NOT NULL`,
     "(link_status IS NULL OR link_status NOT IN ('mismatch', 'dead'))",
     "NOT EXISTS (SELECT 1 FROM deal_flags f WHERE f.deal_id = deals.id AND f.resolved_at IS NULL)",
-    "((expires_at IS NOT NULL AND expires_at >= ?) OR (expires_at IS NULL AND last_seen_at >= ?))",
+    "ended_on IS NULL AND ((expires_at IS NOT NULL AND expires_at >= ?) OR (expires_at IS NULL AND last_seen_at >= ?))",
   ];
   const args: (string | number)[] = [localDate(now), new Date(now.getTime() - STALE_AFTER_DAYS * 86_400_000).toISOString()];
   for (const tok of tokenize((opts.q ?? "").slice(0, 100)).slice(0, 8)) {
