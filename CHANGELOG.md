@@ -1,11 +1,10 @@
 # Changelog
 
-## 1.1.1 — Sneak-peek safeguards (2026-12-02)
+## 1.1.1 — Safeguards for a small group of users (2026-12-02)
 - **21+ agreement:** everyone confirms they are 21 or older and accepts the terms once, at first sign-in (`/welcome`). The time is recorded. Existing accounts are asked on their next visit.
 - **Terms and privacy page** (`/terms`), readable without signing in and linked from the footer and login page.
 - **Request limit per address:** a runaway script or scan is slowed with a 429 after 300 requests a minute from one address (`RATE_LIMIT_PER_MINUTE`, 0 = off). Needs `CLIENT_IP_HEADER`, like the login limit.
-- **`npm run start:private`:** serves on this computer only (127.0.0.1), so a tunnel is the only way in.
-- README: step-by-step guide to sharing a sneak peek with Cloudflare Tunnel and Cloudflare Access.
+- **`npm run start:private`:** serves on this computer only (127.0.0.1), for use behind a proxy.
 - 149 tests.
 
 ## 1.1.0 — Compare prices, price history, accounts and safety nets (2026-12-02)

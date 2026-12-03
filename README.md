@@ -4,6 +4,23 @@ Collects cigar deals from retailer promotional emails, lets you search and filte
 
 It does **not** scrape any website. You subscribe a dedicated Gmail inbox to retailers' newsletters; the app reads that inbox, uses the Claude API to pull the products and prices out of each email, and stores them.
 
+## Architecture
+Smoke Signal is one Next.js (App Router) application written in TypeScript. It runs as a single Node process and keeps everything in one SQLite file (Node's built-in `node:sqlite`), so there is no separate database server or job queue. The only outside services are Gmail (reading the inbox, sending alert emails) and the Claude API.
+
+```
+Retailer newsletters ─▶ Gmail inbox ─IMAP─▶ trust checks ─▶ cleanup ─▶ Claude API ─▶ validation ─▶ SQLite
+                                                                                                      │
+                  server-rendered web app ◀── search · compare · price history · watches · alerts ◀──┘
+```
+
+- **Intake (`src/mail`, `src/ingest`):** a poller reads a dedicated Gmail inbox. A sender allowlist and Gmail's own authentication result decide whether a message is trusted; unknown senders wait for approval before anything is read.
+- **Extraction (`src/extract`):** the email is cleaned up (hidden text, footers and tracking images dropped, links numbered so the model never sees or invents a URL). The Claude API returns structured deals, and every field is validated; implausible rows are discarded rather than stored.
+- **Storage (`src/db`, `src/deals`):** one row per deal, de-duplicated across emails and resends. A normalised product key (brand, line, size) lets the same cigar be matched across retailers, and price history is built from the stored rows.
+- **Features (`src/app`, `src/alerts`, `src/links`):** search and filters, a compare page, price history with a "lowest we've seen" badge, watches with in-app and email alerts, an automatic link checker, and "looks wrong?" reports for admins.
+- **Accounts and safety (`src/auth`, `src/proxy.ts`):** scrypt passwords, hashed session tokens, per-email and per-address login limits, a request limit, a per-request Content-Security-Policy nonce, and a 21+ agreement with a terms page.
+- **Operations (`src/ops`):** a daily database backup, an email and banner when inbox checking has failed for a day, and cost guards (a cap on model calls per check and a daily token budget).
+- **Tests:** 149 automated tests (`npm test`) cover the extraction rules, matching, accounts and limits using fake mail and a fake model.
+
 ## Setup
 
 Requires Node 22.13 or newer.
@@ -112,46 +129,6 @@ On the Alerts page, add a watch (words to match, optionally a max price per ciga
 Verified with automated tests and a browser walkthrough using fake mail and a fake model: sender approval, authentication logic, extraction validation, dedupe, search/filters, alerts, accounts, and the UI.
 
 **Not yet verified against the real services** (needs your accounts): the live Gmail IMAP connection, the exact `Authentication-Results` headers Gmail attaches to real retailer mail, a live Claude API call, and how real retailer email layouts extract. Expect some tuning once real promos arrive; `npm run mail:check` and the "Failed to read" list on the Senders page are the starting points.
-
-## Sharing a sneak peek with a few friends
-This keeps the app on your own computer and lets friends in through a Cloudflare Tunnel, with Cloudflare Access asking for their email before they can even see the login page. Cost: about $10 a year for a domain.
-
-**Before you start:** a domain whose DNS is on a free Cloudflare account, and a computer that stays on (set Windows sleep to "Never" while plugged in).
-
-1. **App settings** in `.env.local`:
-   ```
-   APP_BASE_URL=https://signal.yourdomain.com
-   CLIENT_IP_HEADER=cf-connecting-ip
-   POLL_EVERY_MINUTES=15
-   ```
-   With an https `APP_BASE_URL` the login cookie is Secure, so sign in through the https address from now on, not `http://localhost:3000`.
-2. **Run it privately:** `npm run build`, then `npm run start:private`. It listens on 127.0.0.1:3000 only, so nothing else on your network can reach it.
-3. **Install the tunnel program:** `winget install --id Cloudflare.cloudflared`
-4. **Create the tunnel** (the first command opens a browser to choose your domain):
-   ```
-   cloudflared tunnel login
-   cloudflared tunnel create smoke-signal
-   cloudflared tunnel route dns smoke-signal signal.yourdomain.com
-   ```
-5. **Tell it where the app is.** Create `%USERPROFILE%\.cloudflared\config.yml` (use the tunnel id printed in step 4):
-   ```
-   tunnel: smoke-signal
-   credentials-file: C:\Users\YOU\.cloudflared\TUNNEL-ID.json
-   ingress:
-     - hostname: signal.yourdomain.com
-       service: http://127.0.0.1:3000
-     - service: http_status:404
-   ```
-   Use `127.0.0.1`, not `localhost`: on Windows `localhost` can resolve to the IPv6 address, where the app isn't listening.
-6. **Start the tunnel:** `cloudflared tunnel run smoke-signal`. Leave both windows open while testing.
-7. **Add the Cloudflare Access gate.** In the Cloudflare dashboard open Zero Trust (the free plan covers 50 people), then Access, Applications, Add an application, Self-hosted. Use your hostname, and add a policy that allows only your friends' email addresses (and yours). Friends get a one-time code by email.
-8. **Test in a private browser window:** the address should ask for an email code first, then show the app's login. Then check that `http://YOUR-PC-ADDRESS:3000` no longer opens from your phone.
-9. **Add each friend** on the People page, and send them the temporary password privately. They confirm 21+ on first sign-in and can change the password on the Account page.
-10. **Keep it running** after reboots: in Task Scheduler create two tasks that run at logon, one running `npm run start:private` in this folder, and one running `cloudflared tunnel run smoke-signal`. (`cloudflared service install` also works, but as a Windows service it reads its config from a different folder; copy `config.yml` and the credentials file there if you use it.)
-
-**Stopping:** end the two tasks (or close the windows). Nothing is exposed once the tunnel stops.
-
-**Ongoing:** glance at Reports and the red banner now and then, and copy `data\backups` somewhere off this computer (set `BACKUP_DIR` to a synced folder to automate it).
 
 ## Before making it public (open sign-up)
 Done already: a 21+ agreement, terms and privacy page, per-address login and request limits, https support. Still needed: a legal review of republishing retailers' promotions to the public, open sign-up with email verification and password reset by email, CAPTCHA or similar abuse protection, and a real host with off-machine backups. Per-email lockout also lets someone lock a friend out for 15 minutes by guessing.
