@@ -1,7 +1,9 @@
 import type { Metadata, Viewport } from "next";
 import Link from "next/link";
+import localFont from "next/font/local";
 import "./globals.css";
 import { APP_NAME } from "@/lib/brand";
+import Logo from "./Logo";
 import { cookies } from "next/headers";
 import { getCurrentUser } from "@/auth/session";
 import { getDb } from "@/db";
@@ -12,6 +14,10 @@ import { lastBackup } from "@/ops/backup";
 import { greeting } from "@/lib/dates";
 import NavMenu from "./NavMenu";
 import { logoutAction } from "./actions";
+
+// Fonts are files inside the app (see fonts/NOTICE.txt); nothing loads from another site.
+const brandFont = localFont({ src: "./fonts/pacifico-latin-400-normal.woff2", weight: "400", variable: "--font-brand", display: "swap" });
+const headingFont = localFont({ src: "./fonts/lora-latin-wght-normal.woff2", weight: "400 700", variable: "--font-heading", display: "swap" });
 
 export const metadata: Metadata = {
   title: APP_NAME,
@@ -35,7 +41,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const backup = user?.is_admin && db ? lastBackup(db) : null;
   return (
     // suppressHydrationWarning: browser extensions (e.g. Dark Reader) add attributes to <html> before React loads.
-    <html lang="en" data-theme={theme} suppressHydrationWarning>
+    <html lang="en" data-theme={theme} className={`${brandFont.variable} ${headingFont.variable}`} suppressHydrationWarning>
       <body>
         <header className="site-header">
           <div className="head-left">
@@ -55,7 +61,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 !user && <Link href="/login">Sign in</Link>
               )}
             </NavMenu>
-            <Link href="/" className="brand">{APP_NAME}</Link>
+            <Link href="/" className="brand"><Logo size={32} />{APP_NAME}</Link>
           </div>
           {user?.terms_accepted ? <span className="greeting">{greeting(new Date())}, <strong>{user.username}</strong></span> : <span />}
         </header>

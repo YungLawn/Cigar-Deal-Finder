@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/smoke-signal-icon.svg" width="96" alt="Smoke Signal icon: a small cigar with smoke curling into an S"></p>
+
 # Smoke Signal
 
 Collects cigar deals from retailer promotional emails, lets you search and filter them, and alerts you when something you're watching goes on sale.
@@ -19,7 +21,8 @@ Retailer newsletters ─▶ Gmail inbox ─IMAP─▶ trust checks ─▶ cleanu
 - **Features (`src/app`, `src/alerts`, `src/links`):** search and filters, a compare page, price history with a "lowest we've seen" badge, watches with in-app and email alerts, an automatic link checker, and "looks wrong?" reports for admins.
 - **Accounts and safety (`src/auth`, `src/proxy.ts`):** scrypt passwords, hashed session tokens, sign in by username or email, per-account and per-address login limits, a request limit, a per-request Content-Security-Policy nonce, and a 21+ agreement with a terms page.
 - **Operations (`src/ops`):** a daily database backup, an email and banner when inbox checking has failed for a day, and cost guards (a cap on model calls per check and a daily token budget).
-- **Tests:** 160 automated tests (`npm test`) cover the extraction rules, matching, accounts and limits using fake mail and a fake model.
+- **Fonts (`src/app/fonts`):** Pacifico for the app name and Lora for headings and deal titles, stored as files inside the app (the app loads nothing from another site). Both are under the SIL Open Font License; see `NOTICE.txt` there.
+- **Tests:** 163 automated tests (`npm test`) cover the extraction rules, matching, accounts and limits using fake mail and a fake model.
 
 ## Setup
 

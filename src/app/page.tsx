@@ -1,4 +1,5 @@
 import Link from "next/link";
+import Logo from "./Logo";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/auth/session";
 import { getDb } from "@/db";
@@ -110,7 +111,8 @@ export default async function Deals({ searchParams }: { searchParams: Promise<Pa
       )}
 
       {deals.length === 0 ? (
-        <div className="panel">
+        <div className="panel empty">
+          <Logo size={56} />
           {total === 0 ? (
             <p>No deals yet. Subscribe the promo inbox to retailer newsletters, approve each sender on the Senders page, then run a check.</p>
           ) : filtered ? (

@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.4.1 — Fonts (2026-12-03)
+- **Pacifico** (a flowing script, to echo the smoke in the logo) for the app name in the header.
+- **Lora** (a warm serif) for page headings and deal titles. Body text, prices, dates, buttons and form fields stay in the system sans-serif so details are quick to scan.
+- Both fonts are files inside the app (`src/app/fonts`, with their SIL Open Font License texts), served from the app itself, so nothing is fetched from another site and the content security policy is unchanged.
+- 163 tests.
+
+## 1.4.0 — An icon (2026-12-03)
+- **New mark:** a small cigar with smoke curling into an S.
+- **Browser tab icon** (SVG, with an `.ico` fallback) and an **iPhone/iPad icon** (`apple-icon.png`) for when someone adds the site to their home screen by hand. No web-app manifest or offline mode was added.
+- **Header:** the mark sits beside the app name. Its smoke follows the page's text colour, so it reads in both light and dark mode.
+- **Login page:** a larger mark above the form. **Menu:** a small mark at the top of the slide-out menu.
+- **Empty states and a "Page not found" page** show the mark.
+- **README** has the icon at the top (`docs/smoke-signal-icon.svg`).
+- 162 tests.
+
 ## 1.3.1 — Link cleaning catches `trk_` tracking (2026-12-03)
 - Deal links from a retailer that marks newsletter links with `trk_msg`, `trk_contact`, `trk_sid` and `trk_link` parameters now have them removed. Parameter names are now recognised by the words in them (track, contact, subscriber, recipient, click, sid, uid and similar), and a code of 20 or more letters and digits is treated as a tracking code. Coupons, sizes and other shop options are kept.
 - 160 tests.

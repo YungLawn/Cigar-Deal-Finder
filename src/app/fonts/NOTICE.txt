@@ -1,0 +1,7 @@
+Fonts bundled with the app (self-hosted; the app never loads fonts from another site)
+
+Pacifico (pacifico-latin-400-normal.woff2) - Copyright 2018 The Pacifico Project Authors (https://github.com/googlefonts/Pacifico)
+Lora (lora-latin-wght-normal.woff2) - Copyright 2011 The Lora Project Authors (https://github.com/cyrealtype/Lora-Cyrillic)
+
+Both are licensed under the SIL Open Font License, Version 1.1 (full texts: OFL-Pacifico.txt, OFL-Lora.txt; also https://openfontlicense.org).
+The files are the Latin subsets as packaged by Fontsource (https://fontsource.org).

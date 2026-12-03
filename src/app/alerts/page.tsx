@@ -1,3 +1,4 @@
+import Logo from "../Logo";
 import { requireUser } from "@/auth/session";
 import { getDb } from "@/db";
 import { listAlerts, listWatches } from "@/alerts/engine";
@@ -36,7 +37,7 @@ export default async function Alerts({ searchParams }: { searchParams: Promise<{
           <h2>Alerts {unread > 0 && <span className="badge">{unread} new</span>}</h2>
           {unread > 0 && <form action={markReadAction}><button className="linklike">Mark all read</button></form>}
         </div>
-        {alerts.length === 0 && <p className="muted">Nothing yet. Alerts appear here (and by email) when a matching deal arrives.</p>}
+        {alerts.length === 0 && <div className="empty"><Logo size={56} /><p className="muted">Nothing yet. Alerts appear here (and by email) when a matching deal arrives.</p></div>}
         {alerts.map((a) => (
           <article key={a.id} className={`deal ${a.read_at ? "" : "unread"}`}>
             <div>

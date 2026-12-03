@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
+import Logo from "./Logo";
 
 /** The hamburger button and the slide-in page menu on its left. The links themselves are rendered by the server and passed in. */
 export default function NavMenu({ children, badge = 0 }: { children: React.ReactNode; badge?: number }) {
@@ -46,6 +47,7 @@ export default function NavMenu({ children, badge = 0 }: { children: React.React
       </button>
       {open && <div className="menu-overlay" onClick={() => setOpen(false)} />}
       <nav id="site-menu" className={open ? "drawer open" : "drawer"} aria-label="Pages" onClick={(e) => (e.target as HTMLElement).closest("a, button:not([data-keep])") && setOpen(false)}>
+        <span className="drawer-logo"><Logo size={36} /></span>
         {children}
         <div className="theme-toggle">
           <button type="button" data-keep onClick={toggleTheme} aria-label="Switch between light and dark mode">

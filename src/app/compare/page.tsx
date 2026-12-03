@@ -6,6 +6,7 @@ import { compareProducts } from "@/deals/compare";
 import { formatPrice } from "@/lib/format";
 import { publicLink } from "@/lib/publicLink";
 import { PriceHistory } from "../DealCard";
+import Logo from "../Logo";
 
 export default async function Compare({ searchParams }: { searchParams: Promise<{ q?: string; all?: string }> }) {
   const user = await getCurrentUser();
@@ -26,7 +27,8 @@ export default async function Compare({ searchParams }: { searchParams: Promise<
       </p>
 
       {r.groups.length === 0 && (
-        <div className="panel">
+        <div className="panel empty">
+          <Logo size={56} />
           <p>Nothing to compare yet. A cigar shows up here once two retailers have a current deal on it with a known size and a per-cigar price.</p>
         </div>
       )}
