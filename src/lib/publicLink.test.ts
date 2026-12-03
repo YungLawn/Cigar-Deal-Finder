@@ -13,6 +13,14 @@ test("cleanUrl removes campaign, click and recipient parameters but keeps what t
   assert.equal(cleanUrl("https://shop.example/p?uid=42&subscriber_id=7&token=zz&sku=1"), "https://shop.example/p?sku=1");
 });
 
+test("cleanUrl removes trk_ style recipient tracking (the shape a retailer's newsletter really uses)", () => {
+  const raw = "https://shop.example/especials/1G5E5Y/?trk_msg=GF7U55GR9D2KR8HAM01EN8SM0K&trk_contact=Q8DKOASG5CSNND80Q0GAA6LGOS&trk_sid=B4C2SBSP8GODTT8E79568QU124&trk_link=M9Q446K44JGK37ABCDEFGHIJ12&coupon=SAVE5";
+  assert.equal(cleanUrl(raw), "https://shop.example/especials/1G5E5Y/?coupon=SAVE5");
+  assert.equal(cleanUrl("https://shop.example/p?code=Q8DKOASG5CSNND80Q0GAA6LGOS&sku=1"), "https://shop.example/p?sku=1", "an unnamed 26-character code is dropped");
+  assert.equal(cleanUrl("https://shop.example/p?vitola=robusto&wrapper=maduro&pack=10-count-box"), "https://shop.example/p?vitola=robusto&wrapper=maduro&pack=10-count-box", "ordinary options stay");
+  assert.equal(cleanUrl("https://shop.example/p?name=oliva-serie-v-melanio-robusto"), "https://shop.example/p?name=oliva-serie-v-melanio-robusto", "hyphenated words are not a code");
+});
+
 test("cleanUrl drops credentials and fragments and refuses anything that isn't a web link", () => {
   assert.equal(cleanUrl("https://user:pw@shop.example/a?b=1#frag"), "https://shop.example/a?b=1");
   assert.equal(cleanUrl("javascript:alert(1)"), null);

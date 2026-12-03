@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.1 — Link cleaning catches `trk_` tracking (2026-12-03)
+- Deal links from a retailer that marks newsletter links with `trk_msg`, `trk_contact`, `trk_sid` and `trk_link` parameters now have them removed. Parameter names are now recognised by the words in them (track, contact, subscriber, recipient, click, sid, uid and similar), and a code of 20 or more letters and digits is treated as a tracking code. Coupons, sizes and other shop options are kept.
+- 160 tests.
+
 ## 1.3.0 — Cleaner deal links and a snapshot before every update (2026-12-03)
 - **Deal links no longer carry email tracking codes.** Newsletter links usually contain a code that identifies the subscriber. The app now shows where a link actually leads (the destination the link checker found, not the email's tracking redirect) with campaign, click and recipient-looking parameters removed (`utm_*`, `fbclid`, `mc_eid`, email addresses, long opaque codes and similar). Coupon and product options are kept. Until a link has been checked, visitors who aren't signed in see no "View" link on that deal, and signed-in people get the email link with tracking removed. The original link is still stored for the link checker, and admins still see it on the Reports and Senders pages.
 - **`npm run backup:snapshot`** writes an extra, timestamped copy (`pre-deploy-YYYY-MM-DD-HHMMSS.db`) every time it runs, beside the once-a-day copies, and keeps the newest 10 (`SNAPSHOT_KEEP`). Meant to be run just before updating, so there is always a copy from immediately before a database change. The daily backups are unchanged.

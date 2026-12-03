@@ -21,13 +21,15 @@ const TRACKING_NAMES = new Set([
 ]);
 /** Name prefixes of the same kind (utm_source, sp_*, klaviyo*, ...). */
 const TRACKING_PREFIXES = ["utm_", "mc_", "sp_", "ss_", "oly_", "vero_", "_hs", "klaviyo", "ga_", "pk_", "cm_", "elq", "mtm_", "piwik_", "sc_", "wt."];
-/** A long run of letters and digits is an opaque code, not something a shop reads as a choice. */
-const OPAQUE = /^[A-Za-z0-9_%-]{32,}$/;
+/** Names that say what the value is (trk_contact, track_id, click-id, subscriber, ...), wherever the word sits. */
+const TRACKING_WORD = /(^|[_.-])(trk|track|tracking|clickid|click|contact|subscriber|recipient|msg|sid|uid|uuid|cid|eid|email)([_.-]|$)/i;
+/** A long code made only of letters and digits (not words joined by hyphens) is opaque, not a shop option. */
+const OPAQUE = /^(?=.*[0-9])(?=.*[A-Za-z])[A-Za-z0-9]{20,}$|^[A-Za-z0-9_%-]{40,}$/;
 
 function isTracking(name: string, value: string): boolean {
   const n = name.toLowerCase();
   if (TRACKING_NAMES.has(n)) return true;
-  if (TRACKING_PREFIXES.some((p) => n.startsWith(p))) return true;
+  if (TRACKING_PREFIXES.some((p) => n.startsWith(p)) || TRACKING_WORD.test(n)) return true;
   if (value.includes("@") || /%40/.test(value)) return true; // an email address
   return OPAQUE.test(value);
 }
