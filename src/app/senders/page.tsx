@@ -5,6 +5,7 @@ import { loadEndStats } from "@/deals/estimate";
 import { referenceStats } from "@/reference/store";
 import { recentUsage, tokensToday } from "@/ingest/usage";
 import { dailyTokenBudget } from "@/lib/config";
+import { formatStamp } from "@/lib/dates";
 import {
   approveSenderAction, blockSenderAction, checkNowAction, recheckLinksAction, rereadSkippedAction, retryMessageAction, unblockSenderAction,
 } from "../actions";
@@ -53,7 +54,7 @@ export default async function Senders({ searchParams }: { searchParams: Promise<
           <div>
             <h2>Inbox</h2>
             <p className="muted">
-              Last check: {lastPoll ? new Date(lastPoll).toLocaleString() : "never"} ·{" "}
+              Last check: {lastPoll ? formatStamp(lastPoll) : "never"} ·{" "}
               {counts.length ? counts.map((c) => `${c.n} ${c.status}`).join(", ") : "no messages yet"}
             </p>
           </div>
@@ -159,7 +160,7 @@ export default async function Senders({ searchParams }: { searchParams: Promise<
       <section>
         <h2>Model usage</h2>
         <div className="panel">
-          {halt && <p className="error">Reading was stopped at the check on {new Date(haltAt).toLocaleString()}: {haltRest.join("|")} Fix this, then press “Check now”; no emails were lost.</p>}
+          {halt && <p className="error">Reading was stopped at the check on {formatStamp(haltAt)}: {haltRest.join("|")} Fix this, then press “Check now”; no emails were lost.</p>}
           {budget !== null && (
             <p>
               Today: {usedToday.toLocaleString()} of {budget.toLocaleString()} tokens

@@ -129,6 +129,9 @@ table.mini th { color: var(--muted); font-weight: 600; }
 .narrow-form { max-width: 360px; }
 .radio { display: flex; align-items: flex-start; gap: 10px; color: var(--text); font-size: 1rem; }
 .radio input { margin-top: 5px; }
+/* The panel's generic label rule would otherwise stack the radio button away from its text. */
+.panel label.radio { display: flex; align-items: flex-start; gap: 10px; color: var(--text); font-size: 1rem; }
+.panel > h3 { margin: 20px 0 8px; }
 details.flag { margin-top: 6px; }
 details.flag summary { cursor: pointer; color: var(--muted); font-size: 0.85rem; width: fit-content; }
 .compare tr.best td { background: var(--tint); }

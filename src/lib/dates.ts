@@ -39,3 +39,16 @@ export function greeting(now: Date, tz: string = appTimeZone()): string {
   const hour = Number(new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "2-digit", hourCycle: "h23" }).format(now));
   return hour < 5 ? "Good evening" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
 }
+
+const stampFormatters = new Map<string, Intl.DateTimeFormat>();
+
+/** "12/3/2026, 11:07:31 AM" in the app's timezone, so a server running in UTC still shows your local time. */
+export function formatStamp(when: Date | number | string, tz: string = appTimeZone()): string {
+  const d = new Date(when);
+  if (Number.isNaN(d.getTime())) return "unknown";
+  let f = stampFormatters.get(tz);
+  if (!f) {
+    stampFormatters.set(tz, (f = new Intl.DateTimeFormat("en-US", { timeZone: tz, year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" })));
+  }
+  return f.format(d);
+}

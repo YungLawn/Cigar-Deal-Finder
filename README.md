@@ -19,7 +19,7 @@ Retailer newsletters ─▶ Gmail inbox ─IMAP─▶ trust checks ─▶ cleanu
 - **Features (`src/app`, `src/alerts`, `src/links`):** search and filters, a compare page, price history with a "lowest we've seen" badge, watches with in-app and email alerts, an automatic link checker, and "looks wrong?" reports for admins.
 - **Accounts and safety (`src/auth`, `src/proxy.ts`):** scrypt passwords, hashed session tokens, sign in by username or email, per-account and per-address login limits, a request limit, a per-request Content-Security-Policy nonce, and a 21+ agreement with a terms page.
 - **Operations (`src/ops`):** a daily database backup, an email and banner when inbox checking has failed for a day, and cost guards (a cap on model calls per check and a daily token budget).
-- **Tests:** 153 automated tests (`npm test`) cover the extraction rules, matching, accounts and limits using fake mail and a fake model.
+- **Tests:** 154 automated tests (`npm test`) cover the extraction rules, matching, accounts and limits using fake mail and a fake model.
 
 ## Setup
 

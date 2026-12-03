@@ -8,8 +8,10 @@
 - **Page menu:** a hamburger menu on the left holds the page links (Deals, Compare, Alerts, Account and, for admins, Reports, People and Senders), with a badge on the button when there are unread alerts or open reports. Works on phones.
 - **Light/dark toggle** in that menu. It follows the device setting until you choose, then remembers your choice (a small `cc_theme` cookie).
 - The Watch button no longer sits inside a paragraph (invalid HTML that caused a hydration warning).
+- Times on the Senders page ("Last check", "Reading was stopped at…") now show in `APP_TIMEZONE` instead of the server's own timezone.
+- Account page: the alert-email radio buttons now sit next to their labels, and the section headings have breathing room.
 - Logging out now returns to the Deals page.
-- 153 tests.
+- 154 tests.
 
 ## 1.1.1 — Safeguards for a small group of users (2026-12-02)
 - **21+ agreement:** everyone confirms they are 21 or older and accepts the terms once, at first sign-in (`/welcome`). The time is recorded. Existing accounts are asked on their next visit.

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { openDb, openMemoryDb } from "../db";
 import { hashPassword, verifyPassword } from "./password";
 import { createUser, endSession, login, resetPassword, setUsername, userForToken } from "./service";
-import { greeting } from "../lib/dates";
+import { formatStamp, greeting } from "../lib/dates";
 
 const NOW = new Date("2026-11-30T12:00:00Z");
 const PW = "correct horse battery";
@@ -169,4 +169,12 @@ test("greeting follows the hour in the app's timezone", () => {
   assert.equal(at("2026-12-01T18:00:00Z"), "Good afternoon"); // 1pm
   assert.equal(at("2026-12-01T23:30:00Z"), "Good evening"); // 6:30pm
   assert.equal(at("2026-12-01T06:30:00Z"), "Good evening"); // 1:30am
+});
+
+test("timestamps are shown in the app's timezone, whatever the server's is", () => {
+  const t = "2026-12-03T16:07:31Z";
+  assert.equal(formatStamp(t, "America/New_York"), "12/3/2026, 11:07:31 AM");
+  assert.equal(formatStamp(new Date(t), "UTC"), "12/3/2026, 4:07:31 PM");
+  assert.equal(formatStamp(Date.parse(t), "Asia/Tokyo"), "12/4/2026, 1:07:31 AM");
+  assert.equal(formatStamp("not a date"), "unknown");
 });
