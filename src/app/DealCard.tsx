@@ -6,7 +6,7 @@ import { describeEnd } from "@/lib/ends";
 import { estimateEnd, type EndStats } from "@/deals/estimate";
 import { formatPrice } from "@/lib/format";
 import { publicLink } from "@/lib/publicLink";
-import { flagDealAction, watchDealAction } from "./actions";
+import { flagDealAction, setEndDateAction, watchDealAction } from "./actions";
 import Sparkline from "./Sparkline";
 
 export interface CardProps {
@@ -22,6 +22,8 @@ export interface CardProps {
   reported: boolean;
   /** Admin view: how many open reports this deal has. */
   reports?: number;
+  /** Admin view: offer "Set end date". */
+  admin?: boolean;
 }
 
 export function PriceHistory({ ctx }: { ctx?: PriceContext }) {
@@ -46,7 +48,7 @@ export function PriceHistory({ ctx }: { ctx?: PriceContext }) {
   );
 }
 
-export function DealCard({ d, now, stats, ctx, signedIn, watching, reported, reports }: CardProps) {
+export function DealCard({ d, now, stats, ctx, signedIn, watching, reported, reports, admin }: CardProps) {
   const href = publicLink(d, signedIn);
   const end = describeEnd(d, now, undefined, undefined, estimateEnd(d, stats));
   return (
@@ -85,6 +87,25 @@ export function DealCard({ d, now, stats, ctx, signedIn, watching, reported, rep
           )}
           {reports ? <span className="pill warn">{reports} report{reports === 1 ? "" : "s"}</span> : null}
         </div>
+        {admin && (
+          <details className="flag">
+            <summary>{d.end_set_at ? "Change end date" : "Set end date"}</summary>
+            <form action={setEndDateAction} className="row">
+              <input type="hidden" name="id" value={d.id} />
+              <label>Last day of the deal (from the shop&apos;s page)
+                <input type="date" name="date" required defaultValue={d.expires_at ?? ""} />
+              </label>
+              <button className="primary">Save</button>
+            </form>
+            {d.expires_at && (
+              <form action={setEndDateAction}>
+                <input type="hidden" name="id" value={d.id} />
+                <input type="hidden" name="clear" value="1" />
+                <button className="linklike">Clear end date</button>
+              </form>
+            )}
+          </details>
+        )}
         {!signedIn ? null : reported ? (
           <p className="muted small">You reported this. Thanks, it will be reviewed.</p>
         ) : (

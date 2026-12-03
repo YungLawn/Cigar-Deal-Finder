@@ -135,6 +135,7 @@ export default async function Deals({ searchParams }: { searchParams: Promise<Pa
               watching={watched.has(watchQueryFor(d))}
               reported={reportedByMe.has(d.id)}
               reports={openReports.get(d.id)}
+              admin={!!user?.is_admin}
             />
           ))}
         </>

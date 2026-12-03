@@ -138,7 +138,39 @@ export function cueEnd(d: { first_seen_at: string; title?: string; conditions?: 
   if (today) return { date: first, phrase: today[0] };
   const flash = /\bflash sale\b/i.exec(text);
   if (flash) return { date: addDays(first, 1), phrase: flash[0] };
+  const month = monthlyEnd(text, first);
+  if (month) return month;
   return null;
+}
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+/**
+ * A monthly offer ("Sampler of the Month", "monthly special", "this month only", "all month") runs to the
+ * end of its month. A month named alongside it ("December Selection 2026") says which month; otherwise
+ * it's the month the deal was first seen. A named month is only used when it is that month or the next
+ * (a sampler announced on Nov 28 for December), so a stray month name can't push the date far out.
+ */
+function monthlyEnd(text: string, first: string): { date: string; phrase: string } | null {
+  const m = /\b(?:(?:sampler|cigar|deal|special|box|pick|selection|club|stick)s?\s+of\s+the\s+month|monthly\s+(?:sampler|deal|special|selection|pick|box)s?|this\s+month\s+only|all\s+month(?:\s+long)?)\b/i.exec(text);
+  if (!m) return null;
+  const firstMonth = first.slice(0, 7);
+  const next = (ym: string) => {
+    const [y, mo] = ym.split("-").map(Number);
+    return mo === 12 ? `${y + 1}-01` : `${y}-${String(mo + 1).padStart(2, "0")}`;
+  };
+  let ym = firstMonth;
+  // Capitalised month names only, so "you may like" isn't May.
+  const named = new RegExp(`\\b(${MONTHS.join("|")})\\b(?:[^.\\n]{0,20}?\\b(20\\d\\d)\\b)?`).exec(text);
+  if (named) {
+    const mo = String(MONTHS.indexOf(named[1]) + 1).padStart(2, "0");
+    const y = Number(named[2] ?? first.slice(0, 4));
+    let cand = `${y}-${mo}`;
+    if (!named[2] && cand < firstMonth) cand = `${y + 1}-${mo}`;
+    if (cand === firstMonth || cand === next(firstMonth)) ym = cand;
+  }
+  const [y, mo] = ym.split("-").map(Number);
+  return { date: new Date(Date.UTC(y, mo, 0)).toISOString().slice(0, 10), phrase: m[0] };
 }
 
 /** Best guess at the last day of a deal whose email gave no end date; null until there's enough history. */

@@ -4,7 +4,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { openDb, openMemoryDb, getState, setState } from "../db";
-import { searchDeals, upsertDeals, listBrands } from "./store";
+import { searchDeals, upsertDeals, listBrands, setDealEnd } from "./store";
+import { describeEnd } from "../lib/ends";
 import { loadEndStats } from "./estimate";
 import { productKeyFor, unitCents, watchQueryFor, backfillProductKeys } from "./product";
 import { loadHistory, priceContext } from "./history";
@@ -220,6 +221,32 @@ test("once, existing deals are re-dated to when their first email was sent", () 
   assert.equal(getState(db, "first_seen_from_mail"), "1");
   db.close();
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("admin end date: validated, teaches the estimates, survives later emails, and can be cleared", () => {
+  const db = setup();
+  upsertDeals(db, 1, "Alpha", [serieV()], NOW);
+  const id = (db.prepare("SELECT id FROM deals").get() as any).id;
+  const row = () => db.prepare("SELECT expires_at, end_set_at, ended_on FROM deals WHERE id = ?").get(id) as any;
+  assert.throws(() => setDealEnd(db, id, "2026-11-29", NOW), /before the deal was first advertised/);
+  assert.throws(() => setDealEnd(db, id, "2027-06-01", NOW), /more than three months/);
+  assert.throws(() => setDealEnd(db, id, "2026-02-30", NOW), /valid date/);
+  assert.throws(() => setDealEnd(db, id, "2026-13-01", NOW), /valid date/);
+  assert.throws(() => setDealEnd(db, 9999, "2026-12-04", NOW), /no longer exists/);
+  resolveFlagsForDeal(db, id, "ended", NOW);
+  setDealEnd(db, id, "2026-12-04", NOW);
+  assert.deepEqual([row().expires_at, row().ended_on], ["2026-12-04", null], "a real date replaces the ended mark");
+  assert.ok(row().end_set_at);
+  const end = describeEnd(db.prepare("SELECT * FROM deals WHERE id = ?").get(id) as any, NOW);
+  assert.equal(end.label, "Ends in 4 days");
+  assert.match(end.detail, /from the shop's page/);
+  assert.equal(loadEndStats(db, NOW).rows.find((r) => r.retailer === "Alpha")?.stated, 1, "counts as a stated end date for the estimates");
+  upsertDeals(db, 1, "Alpha", [serieV({ expiresAt: "2026-12-10" })], day(1));
+  assert.equal(row().expires_at, "2026-12-04", "a later email doesn't overwrite it");
+  setDealEnd(db, id, null, NOW);
+  assert.deepEqual([row().expires_at, row().end_set_at], [null, null]);
+  upsertDeals(db, 1, "Alpha", [serieV({ expiresAt: "2026-12-10" })], day(1));
+  assert.equal(row().expires_at, "2026-12-10", "once cleared, emails set it again");
 });
 
 test("an older database gains the ended_on column", () => {

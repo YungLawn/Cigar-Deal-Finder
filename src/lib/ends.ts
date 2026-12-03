@@ -16,6 +16,7 @@ interface EndFields {
   last_seen_at: string;
   mail_count: number;
   ended_on?: string | null;
+  end_set_at?: string | null;
 }
 
 const prettyDate = (d: string) =>
@@ -33,7 +34,8 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
  */
 export function describeEnd(d: EndFields, now: Date = new Date(), tz: string = appTimeZone(), staleAfterDays = 14, estimate: EndEstimate | null = null): EndInfo {
   const today = localDate(now, tz);
-  const quoted = d.ends_text ? ` “${d.ends_text}”` : "";
+  // An end date an admin read off the shop's page is labelled as such, not with the email's wording.
+  const quoted = d.end_set_at ? " · from the shop's page" : d.ends_text ? ` “${d.ends_text}”` : "";
 
   // An admin marked it over (its sale page was gone) before any stated end date passed.
   if (d.ended_on && !(d.expires_at && d.expires_at < d.ended_on)) {

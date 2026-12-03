@@ -49,6 +49,8 @@ export interface DealRow {
   hidden: number;
   /** Day (YYYY-MM-DD) an admin marked the deal over after it was reported; its real end day is unknown. Cleared if it is advertised again. */
   ended_on: string | null;
+  /** When an admin set expires_at by hand (from the shop's own countdown); later emails don't overwrite it. */
+  end_set_at: string | null;
 }
 
 /** Deals with no stated end date are treated as over this long after we last saw them. */
@@ -127,7 +129,7 @@ export function upsertDeals(db: DatabaseSync, messageRowId: number, retailer: st
   // An email read late (or out of order) never moves the dates the wrong way.
   const touch = db.prepare(
     `UPDATE deals SET last_seen_at = MAX(last_seen_at, ?), first_seen_at = MIN(first_seen_at, ?), mail_count = mail_count + 1,
-       expires_at = COALESCE(?, expires_at), url = COALESCE(?, url),
+       expires_at = CASE WHEN end_set_at IS NOT NULL THEN expires_at ELSE COALESCE(?, expires_at) END, url = COALESCE(?, url),
        promo_code = COALESCE(?, promo_code), conditions = COALESCE(?, conditions),
        ends_text = COALESCE(?, ends_text), image_url = COALESCE(image_url, ?),
        ended_on = CASE WHEN ? >= ended_on THEN NULL ELSE ended_on END
@@ -182,6 +184,30 @@ export function upsertDeals(db: DatabaseSync, messageRowId: number, retailer: st
     out.newIds.push(Number(r.lastInsertRowid));
   }
   return out;
+}
+
+/** Longest an admin-set end can be after the deal was first seen (a month-long offer, with room to spare). */
+const MAX_SET_END_DAYS = 92;
+
+/**
+ * An admin records a deal's real last day, read from the shop's own page (Cigarpage shows a countdown
+ * there that the link checker can't read). It counts as a stated end date, so it also teaches the
+ * end-date estimates. A later email never overwrites it. `date` null clears the end date.
+ */
+export function setDealEnd(db: DatabaseSync, dealId: number, date: string | null, now: Date): void {
+  const d = db.prepare("SELECT id, first_seen_at FROM deals WHERE id = ?").get(dealId) as { id: number; first_seen_at: string } | undefined;
+  if (!d) throw new Error("That deal no longer exists.");
+  if (date === null) {
+    db.prepare("UPDATE deals SET expires_at = NULL, end_set_at = NULL WHERE id = ?").run(dealId);
+    return;
+  }
+  const t = Date.parse(`${date}T12:00:00Z`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(t) || new Date(t).toISOString().slice(0, 10) !== date) throw new Error("Choose a valid date.");
+  const first = localDate(new Date(d.first_seen_at));
+  if (date < first) throw new Error("The end date can't be before the deal was first advertised.");
+  if (date > addDays(first, MAX_SET_END_DAYS)) throw new Error("That end date is more than three months after the deal was first advertised.");
+  // A real end date replaces a "marked ended" note.
+  db.prepare("UPDATE deals SET expires_at = ?, end_set_at = ?, ended_on = NULL WHERE id = ?").run(date, now.toISOString(), dealId);
 }
 
 export type DealSort = "newest" | "unit" | "discount" | "ending";

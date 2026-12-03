@@ -9,6 +9,7 @@ import { getDb, getState } from "@/db";
 import { acceptTerms, changePassword, createUser, login, removeUser, resetPasswordById, setEmailMode, setUsername, temporaryPassword } from "@/auth/service";
 import { watchQueryFor } from "@/deals/product";
 import { flagDeal, resolveFlagsForDeal, type Resolution } from "@/deals/flags";
+import { setDealEnd } from "@/deals/store";
 import { clearSession, getCurrentUser, requireAdmin, requireUser, setSessionCookie } from "@/auth/session";
 import { addWatch, deleteWatch, markAllRead, setWatchActive } from "@/alerts/engine";
 import { approveSender, blockSender, removeSender } from "@/mail/senders";
@@ -155,6 +156,17 @@ export async function flagDealAction(form: FormData) {
   const dealId = Number(form.get("id"));
   try {
     flagDeal(getDb(), user.id, dealId, text(form, "reason"), text(form, "note"), new Date());
+  } catch (e) {
+    redirect(`/?flagerror=${encodeURIComponent(e instanceof Error ? e.message : "Could not save")}`);
+  }
+  revalidatePath("/", "layout");
+}
+
+/** Admin: the deal's real last day, read from the shop's page; "clear" removes the end date. */
+export async function setEndDateAction(form: FormData) {
+  await requireAdmin();
+  try {
+    setDealEnd(getDb(), Number(form.get("id")), form.get("clear") ? null : text(form, "date"), new Date());
   } catch (e) {
     redirect(`/?flagerror=${encodeURIComponent(e instanceof Error ? e.message : "Could not save")}`);
   }

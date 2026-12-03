@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.8.0 — Admin end dates and monthly offers (2026-12-03)
+- **"Set end date" on each deal (admins only).** When a shop's own page shows when a deal ends (Cigarpage's "Live deal ending in" countdown, for example), open "Set end date" on the deal, pick the last day and save. The deal then shows "Ends in 3 days · from the shop's page", and the date counts as a stated end date, so it **teaches the end-date estimates** for that retailer. A later email never overwrites it; "Clear end date" removes it. Setting a date on a deal marked ended makes it current again. Dates before the deal was first advertised, or more than three months after, are refused.
+- **Monthly offers run to the end of their month.** "Sampler of the Month", "Cigar of the Month", "Deal of the Month", "monthly special", "this month only" and "all month" now set the estimate to the month's last day, ahead of the retailer's average: "Likely ends ~Thu, Dec 31 · Estimate from “Sampler of the Month” in the email". A month named with it ("December Selection 2026") is used when it is the month the deal was first seen or the next one.
+- Database: a new `end_set_at` column on deals, added automatically on first start.
+- 175 tests.
+
 ## 1.7.0 — More accurate end-date estimates (2026-12-03)
 - **Deals are dated by when the email was sent, not when the app read it.** Emails are sometimes read hours later (an evening email the next morning, for example, when a check is busy or the day's token budget is used up). Deals were dated by the read time, so learned run lengths came out up to a day short and estimates ended too early. First-seen and last-seen now come from the email's own date (never a future one), and an older email read late never moves them the wrong way.
 - **Existing deals are re-dated once** on first start: each deal's first-seen time moves back to when its first email was sent, so the estimates learn from corrected history straight away.

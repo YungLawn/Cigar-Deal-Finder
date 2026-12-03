@@ -123,3 +123,21 @@ test("estimates from wording are labelled with the phrase, never end before the 
   assert.equal(estimateEnd(x, empty, TZ)?.stats, null);
   assert.equal(estimateEnd({ ...x, expires_at: "2026-12-09" }, stats, TZ), null, "a stated end date still wins");
 });
+
+test("a monthly offer runs to the end of its month", () => {
+  const at = (first: string, title: string, conditions: string | null = null) => cueEnd({ first_seen_at: `${first}T15:00:00Z`, title, conditions }, TZ);
+  assert.deepEqual(at("2026-12-01", "Sammy's Sampler of the Month: December Selection 2026"), { date: "2026-12-31", phrase: "Sampler of the Month" });
+  assert.equal(at("2026-11-28", "Sammy's Sampler of the Month: December Selection 2026")?.date, "2026-12-31", "announced late in November for December");
+  assert.equal(at("2026-12-29", "Cigar of the Month: January pick")?.date, "2027-01-31", "next month, across the year");
+  assert.equal(at("2026-02-10", "Cigar of the Month")?.date, "2026-02-28", "no month named: the month it was first seen");
+  assert.equal(at("2026-05-04", "Monthly special: you may like these")?.date, "2026-05-31");
+  assert.equal(at("2026-12-05", "Deal of the Month", "as seen in March")?.date, "2026-12-31", "a month far away is ignored");
+  assert.equal(at("2026-12-05", "Humidors", "this month only")?.phrase, "this month only");
+  assert.equal(at("2026-12-05", "Monthly payment plans available"), null, "monthly on its own isn't an offer length");
+  // It beats the retailer's average and reads as a single date.
+  const stats = loadEndStats(dealsDb(statedA), NOW, TZ);
+  const d = { retailer: "A", first_seen_at: "2026-11-30T15:00:00Z", last_seen_at: "2026-11-30T15:00:00Z", expires_at: null, ends_text: null, mail_count: 1, title: "Sammy's Sampler of the Month: December Selection 2026" };
+  const e = describeEnd(d, NOW, TZ, 14, estimateEnd(d, stats, TZ));
+  assert.equal(e.label, "Likely ends ~Thu, Dec 31");
+  assert.match(e.detail, /Estimate from “Sampler of the Month” in the email/);
+});

@@ -48,7 +48,7 @@ export function compareProducts(db: DatabaseSync, opts: CompareOptions = {}): Co
   // Grouping 20,000 deals takes a few hundred milliseconds, so the answer is kept until the data changes.
   const v = db
     .prepare(
-      `SELECT COUNT(*) AS n, MAX(id) AS id, MAX(last_seen_at) AS seen, SUM(hidden) AS hid, COUNT(ended_on) AS ended,
+      `SELECT COUNT(*) AS n, MAX(id) AS id, MAX(last_seen_at) AS seen, SUM(hidden) AS hid, COUNT(ended_on) AS ended, TOTAL(julianday(expires_at)) AS ends,
          SUM(CASE WHEN link_status IN ('mismatch','dead') THEN 1 ELSE 0 END) AS bad,
          (SELECT COUNT(*) FROM deal_flags WHERE resolved_at IS NULL) AS flags, SUM(LENGTH(COALESCE(product_key, ''))) AS keys FROM deals`,
     )
