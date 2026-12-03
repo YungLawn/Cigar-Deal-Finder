@@ -60,6 +60,8 @@ export interface LinkSource {
   url: string | null;
   link_status?: string | null;
   link_final_url?: string | null;
+  /** The email link that the check was run on. When a later email gives the deal a different link, the old result is stale. */
+  link_url?: string | null;
 }
 
 /**
@@ -68,7 +70,10 @@ export interface LinkSource {
  * (the check runs soon after a deal arrives) and signed-in people get it with tracking removed.
  */
 export function publicLink(d: LinkSource, signedIn: boolean): string | null {
-  const dest = d.link_status && d.link_status !== "unreachable" ? cleanUrl(d.link_final_url) : null;
+  // A deal seen again in a newer email keeps its old check result until the next check; that result
+  // describes the earlier link (often a sale that has since ended), so it isn't shown for the new one.
+  const current = d.link_url === undefined || d.link_url === d.url;
+  const dest = current && d.link_status && d.link_status !== "unreachable" ? cleanUrl(d.link_final_url) : null;
   if (dest) return dest;
   return signedIn ? cleanUrl(d.url) : null;
 }

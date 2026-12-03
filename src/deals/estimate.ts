@@ -100,21 +100,48 @@ function computeEndStats(db: DatabaseSync, now: Date, tz: string): EndStats {
 export interface EndEstimate {
   /** YYYY-MM-DD */
   date: string;
-  stats: RunStats;
+  /** What the retailer's past deals say; null when the estimate rests on the email's own wording alone. */
+  stats: RunStats | null;
   retailer: string;
+  /** The phrase in the email that set the date ("24 hour sale", "Cyber Monday"); it beats the retailer's average. */
+  cue?: string;
+}
+
+/**
+ * A sale that states its own length says so in its wording: "24 hour sale", "today only", "flash sale".
+ * When an email gave no end date but used words like these, they are a better guide than the retailer's
+ * average run. Returns the last day those words imply, or null if there are none. Only explicit lengths
+ * count: a holiday name ("Cyber Monday clearance") or "weekend" says what the sale is called, not when it
+ * stops, and retailers routinely extend those. Shipping wording ("ships within 24 hours") doesn't count either.
+ */
+export function cueEnd(d: { first_seen_at: string; title?: string; conditions?: string | null }, tz: string = appTimeZone()): { date: string; phrase: string } | null {
+  const text = `${d.title ?? ""} ${d.conditions ?? ""}`;
+  if (!text.trim()) return null;
+  const first = localDate(new Date(d.first_seen_at), tz);
+
+  const hours = /\b(24|48|72)[- ]?hours?[- ]?(sale|flash|only|deal|event|blowout|special)\b/i.exec(text) ?? /\b(?:for|next|only)\s+(?:the\s+next\s+)?(24|48|72)\s+hours\b/i.exec(text);
+  if (hours) return { date: addDays(first, Number(hours[1]) / 24), phrase: hours[0].trim() };
+  const today = /\b(today only|one[- ]day (?:only|sale)|1[- ]day (?:only|sale)|ends tonight)\b/i.exec(text);
+  if (today) return { date: first, phrase: today[0] };
+  const flash = /\bflash sale\b/i.exec(text);
+  if (flash) return { date: addDays(first, 1), phrase: flash[0] };
+  return null;
 }
 
 /** Best guess at the last day of a deal whose email gave no end date; null until there's enough history. */
 export function estimateEnd(
-  d: { retailer: string; first_seen_at: string; last_seen_at: string; expires_at: string | null },
+  d: { retailer: string; first_seen_at: string; last_seen_at: string; expires_at: string | null; title?: string; conditions?: string | null },
   stats: EndStats,
   tz: string = appTimeZone(),
 ): EndEstimate | null {
   if (d.expires_at) return null;
   const s = stats.byRetailer.get(d.retailer) ?? stats.overall;
+  const lastSeen = localDate(new Date(d.last_seen_at), tz);
+  // The email's own wording about a short sale beats the retailer's average.
+  const cue = cueEnd(d, tz);
+  if (cue) return { date: cue.date > lastSeen ? cue.date : lastSeen, stats: s, retailer: d.retailer, cue: cue.phrase };
   if (!s) return null;
   const first = localDate(new Date(d.first_seen_at), tz);
-  const lastSeen = localDate(new Date(d.last_seen_at), tz);
   const projected = addDays(first, s.days);
   // It was still being advertised on lastSeen, so it can't have ended earlier than that.
   return { date: projected > lastSeen ? projected : lastSeen, stats: s, retailer: d.retailer };

@@ -41,6 +41,8 @@ export interface DealRow {
   link_note: string | null;
   link_title: string | null;
   link_final_url: string | null;
+  /** The email link the link check was run on. */
+  link_url: string | null;
   /** Brand, line and vitola, normalized; null when the deal can't be matched to a specific cigar. */
   product_key: string | null;
   /** 1 when an admin removed the deal after it was reported wrong. */

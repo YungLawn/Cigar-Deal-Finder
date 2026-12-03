@@ -44,7 +44,9 @@ export function describeEnd(d: EndFields, now: Date = new Date(), tz: string = a
 
   if (estimate && age <= staleAfterDays) {
     const left = dayDiff(today, estimate.date);
-    const basis = `Estimate from ${estimate.stats.n} past ${estimate.stats.scope === "retailer" ? estimate.retailer : "retailer"} deals (typically ~${estimate.stats.days} day${estimate.stats.days === 1 ? "" : "s"}); the email gave no end date`;
+    const basis = estimate.cue || !estimate.stats
+      ? `Estimate from “${estimate.cue}” in the email; it gave no end date`
+      : `Estimate from ${estimate.stats.n} past ${estimate.stats.scope === "retailer" ? estimate.retailer : "retailer"} deals (typically ~${estimate.stats.days} day${estimate.stats.days === 1 ? "" : "s"}); the email gave no end date`;
     if (left < 0) return { label: "Probably over", detail: `${basis}. Last advertised ${prettyDate(lastSeen)}`, tone: "ended" };
     const label = left === 0 ? "Likely ends today" : left === 1 ? "Likely ends tomorrow" : `Likely ends ~${prettyDate(estimate.date)}`;
     return { label, detail: basis, tone: "estimate" };

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { openMemoryDb } from "../db";
-import { estimateEnd, loadEndStats } from "./estimate";
+import { cueEnd, estimateEnd, loadEndStats } from "./estimate";
 import { describeEnd } from "../lib/ends";
 
 const TZ = "America/New_York";
@@ -53,7 +53,7 @@ test("estimate: first day + typical run, never earlier than the last day it was 
   assert.equal(estimateEnd(d("2026-11-30", "2026-11-30"), stats, TZ)?.date, "2026-12-04");
   assert.equal(estimateEnd(d("2026-11-20", "2026-11-29"), stats, TZ)?.date, "2026-11-29", "still advertised after the typical run");
   assert.equal(estimateEnd(d("2026-11-30", "2026-11-30", "2026-12-02"), stats, TZ), null, "a stated end date always wins");
-  assert.equal(estimateEnd({ ...d("2026-11-30", "2026-11-30"), retailer: "Z" }, stats, TZ)?.stats.scope, "all", "unknown retailer uses the overall figure");
+  assert.equal(estimateEnd({ ...d("2026-11-30", "2026-11-30"), retailer: "Z" }, stats, TZ)?.stats?.scope, "all", "unknown retailer uses the overall figure");
   assert.equal(estimateEnd(d("2026-11-30", "2026-11-30"), loadEndStats(openMemoryDb(), NOW, TZ), TZ), null, "no history, no estimate");
 });
 
@@ -74,4 +74,39 @@ test("estimates are labelled as estimates, with what they're based on", () => {
   assert.equal(over.label, "Probably over");
   assert.equal(over.tone, "ended");
   assert.match(over.detail, /Last advertised Mon, Nov 23/);
+});
+
+test("a sale's stated length sets the end date, ahead of the retailer's average", () => {
+  const at = (first: string, title: string, conditions: string | null = null) => cueEnd({ first_seen_at: `${first}T15:00:00Z`, title, conditions }, TZ);
+  assert.deepEqual(at("2026-12-01", "Nub and Cain Box-Pressed full range", "starting at 63% off: 24 hour sale"), { date: "2026-12-02", phrase: "24 hour sale" });
+  assert.equal(at("2026-12-01", "Flash deal", "48-hour special")?.date, "2026-12-03");
+  assert.equal(at("2026-12-01", "Sale", "for the next 72 hours")?.date, "2026-12-04");
+  assert.equal(at("2026-12-01", "Big deal", "today only")?.date, "2026-12-01");
+  assert.equal(at("2026-12-01", "Humidors", "flash sale on humidors")?.date, "2026-12-02");
+  assert.equal(at("2026-12-01", "Cigars", "ships within 24 hours"), null, "shipping speed isn't a sale length");
+  assert.equal(at("2026-12-01", "Plain sale", "20% off"), null);
+  // Holiday names and "weekend" describe the sale, not its end: a real "Cyber Monday clearance" kept running all week.
+  assert.equal(at("2026-12-01", "Mazo Clearance - up to 90% off", "Cyber Monday clearance: dozens of brands"), null);
+  assert.equal(at("2026-11-28", "Black Friday Sampler Blowouts", "Up to 79% off Black Friday weekend sale"), null);
+  assert.equal(at("2026-12-02", "Humidor sale", "this weekend"), null);
+});
+
+test("estimates from wording are labelled with the phrase, never end before the deal was last advertised, and work without history", () => {
+  const stats = loadEndStats(dealsDb(statedA), NOW, TZ); // typical run 4 days
+  const d = (first: string, last: string, conditions: string) => ({ retailer: "A", first_seen_at: `${first}T15:00:00Z`, last_seen_at: `${last}T15:00:00Z`, expires_at: null, ends_text: null, mail_count: 1, title: "Sale", conditions });
+  const x = d("2026-11-30", "2026-11-30", "24 hour sale");
+  assert.equal(estimateEnd(x, stats, TZ)?.date, "2026-12-01", "not first + 4 days");
+  const info = describeEnd(x, NOW, TZ, 14, estimateEnd(x, stats, TZ));
+  assert.equal(info.label, "Likely ends tomorrow");
+  assert.match(info.detail, /Estimate from “24 hour sale” in the email; it gave no end date/);
+  const done = d("2026-11-27", "2026-11-30", "48 hour sale");
+  assert.equal(estimateEnd(done, stats, TZ)?.date, "2026-11-30", "ended Nov 29 by its wording, but it was advertised on the 30th");
+  const over = describeEnd(done, new Date("2026-12-03T17:00:00Z"), TZ, 14, estimateEnd(done, stats, TZ));
+  assert.equal(over.label, "Probably over");
+  const mazo = d("2026-12-01", "2026-12-03", "Cyber Monday clearance: dozens of brands");
+  assert.equal(estimateEnd(mazo, stats, TZ)?.cue, undefined, "a holiday name doesn't end the sale; the retailer's average applies");
+  const empty = loadEndStats(openMemoryDb(), NOW, TZ);
+  assert.equal(estimateEnd(x, empty, TZ)?.date, "2026-12-01", "wording alone is enough");
+  assert.equal(estimateEnd(x, empty, TZ)?.stats, null);
+  assert.equal(estimateEnd({ ...x, expires_at: "2026-12-09" }, stats, TZ), null, "a stated end date still wins");
 });
