@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.7.0 — More accurate end-date estimates (2026-12-03)
+- **Deals are dated by when the email was sent, not when the app read it.** Emails are sometimes read hours later (an evening email the next morning, for example, when a check is busy or the day's token budget is used up). Deals were dated by the read time, so learned run lengths came out up to a day short and estimates ended too early. First-seen and last-seen now come from the email's own date (never a future one), and an older email read late never moves them the wrong way.
+- **Existing deals are re-dated once** on first start: each deal's first-seen time moves back to when its first email was sent, so the estimates learn from corrected history straight away.
+- **Estimates show a likely window when a retailer's past runs vary.** Instead of one confident day, the label gives the middle half of that retailer's past run lengths: "Likely ends Dec 4–7", then "Could end any day, likely by Dec 7" once inside the window, and "Probably over" after it. Retailers whose deals all run the same length still get a single day. The detail reads, for example, "Estimate from 14 past Cigarpage deals (most ran 1–4 days, typically ~4)".
+- 173 tests.
+
 ## 1.6.0 — "Mark ended" for reported deals (2026-12-03)
 - **Reports page: "Mark ended".** For a deal reported as over (for example its sale page is gone) when the email gave no end date. The deal leaves the current deals, Compare and the filter lists, and reads **"Ended · Marked over Thu, Dec 3; the exact end date is unknown"**. It still appears with "Show ended" and keeps its place in price history. Unlike "Hide deal", nothing is removed.
 - **No end date is guessed.** Marking a deal ended records only the day it was marked, not an end date, so it teaches the end-date estimates nothing: a guessed date would make a retailer's typical run look shorter than it is.

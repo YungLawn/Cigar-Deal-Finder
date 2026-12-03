@@ -10,6 +10,16 @@ import { tx } from "../db";
 
 /** Cost guard: at most this many model calls per poll; the rest wait for the next poll. */
 export const DEFAULT_MAX_MODEL_CALLS = 25;
+
+/**
+ * When the retailer sent the email. Deals are dated by this, so an email read hours later (a busy
+ * check, a token budget, the server being off) still counts from the day the sale was advertised.
+ * A missing or future date falls back to now.
+ */
+export function sentAt(m: { received_at: string }, now: Date): Date {
+  const t = Date.parse(m.received_at);
+  return Number.isFinite(t) && t <= now.getTime() ? new Date(t) : now;
+}
 const DAY = 86_400_000;
 export const BODY_RETENTION_DAYS = 90;
 /** A banner image read this recently is not sent to the model again. */
@@ -72,8 +82,8 @@ export async function processNewMessages(
   const rows = db.prepare("SELECT id, sender_domain, subject, received_at, auth_ok, attempts, text_body, links_json, images_json, content_hash FROM messages WHERE status = 'new' ORDER BY id").all() as unknown as MessageRow[];
   const done = db.prepare("UPDATE messages SET status = ?, detail = ?, processed_at = ?, text_body = ?, links_json = ? WHERE id = ?");
   const twinOf = db.prepare("SELECT id FROM messages WHERE content_hash = ? AND id != ? AND status = 'extracted' ORDER BY id LIMIT 1");
-  const touchFromMessage = db.prepare("UPDATE deals SET last_seen_at = ?, mail_count = mail_count + 1 WHERE message_id = ?");
-  const touchFromImage = db.prepare("UPDATE deals SET last_seen_at = ?, mail_count = mail_count + 1 WHERE image_url = ?");
+  const touchFromMessage = db.prepare("UPDATE deals SET last_seen_at = MAX(last_seen_at, ?), mail_count = mail_count + 1 WHERE message_id = ?");
+  const touchFromImage = db.prepare("UPDATE deals SET last_seen_at = MAX(last_seen_at, ?), mail_count = mail_count + 1 WHERE image_url = ?");
   const imageKnown = db.prepare("SELECT 1 FROM image_reads WHERE url = ? AND last_seen_at >= ?");
   const rememberImage = db.prepare(
     `INSERT INTO image_reads (url, first_read_at, last_seen_at) VALUES (?, ?, ?)
@@ -98,7 +108,7 @@ export async function processNewMessages(
     const twin = m.content_hash ? (twinOf.get(m.content_hash, m.id) as { id: number } | undefined) : undefined;
     if (twin) {
       tx(db, () => {
-        touchFromMessage.run(now.toISOString(), twin.id);
+        touchFromMessage.run(sentAt(m, now).toISOString(), twin.id);
         done.run("skipped", `same email as #${twin.id}; not read again`, now.toISOString(), m.text_body, m.links_json, m.id);
       });
       s.skipped++;
@@ -113,7 +123,7 @@ export async function processNewMessages(
     const text = m.text_body ?? "";
     if (allImages.length > 0 && fresh.length === 0 && !hasOffer(text)) {
       tx(db, () => {
-        for (const url of known) (touchFromImage.run(now.toISOString(), url), rememberImage.run(url, now.toISOString(), now.toISOString(), memoryCutoff));
+        for (const url of known) (touchFromImage.run(sentAt(m, now).toISOString(), url), rememberImage.run(url, now.toISOString(), now.toISOString(), memoryCutoff));
         done.run("skipped", "banner images already read in an earlier email", now.toISOString(), m.text_body, m.links_json, m.id);
       });
       s.skipped++;
@@ -141,9 +151,9 @@ export async function processNewMessages(
         images: fresh,
       });
       tx(db, () => {
-        for (const url of known) touchFromImage.run(now.toISOString(), url);
+        for (const url of known) touchFromImage.run(sentAt(m, now).toISOString(), url);
         if (!result.skipped) for (const i of fresh) rememberImage.run(i.url, now.toISOString(), now.toISOString(), memoryCutoff);
-        const up = upsertDeals(db, m.id, retailer, result.deals, now);
+        const up = upsertDeals(db, m.id, retailer, result.deals, sentAt(m, now));
         s.newDealIds.push(...up.newIds);
         const detail = result.skipped ?? (result.deals.length === 0 ? "no deals found" : [`${result.deals.length} deals`, ...result.problems].join("; "));
         const status = result.deals.length > 0 ? "extracted" : "skipped";

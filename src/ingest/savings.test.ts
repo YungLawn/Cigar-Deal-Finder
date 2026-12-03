@@ -37,7 +37,7 @@ test("an identical resend costs nothing and refreshes the deals", async () => {
   const r1 = await runPoll({ db, source: source([mail({ html })]), callModel: model, now: NOW });
   assert.ok(!r1.busy && r1.process.extracted === 1);
   const later = new Date(NOW.getTime() + 3 * 86_400_000);
-  const r2 = await runPoll({ db, source: source([mail({ html })]), callModel: model, now: later });
+  const r2 = await runPoll({ db, source: source([mail({ html, date: later })]), callModel: model, now: later });
   assert.ok(!r2.busy);
   assert.equal(calls, 1, "the resend was not read again");
   assert.equal(r2.process.saved, 1);
@@ -45,6 +45,24 @@ test("an identical resend costs nothing and refreshes the deals", async () => {
   assert.equal(d.last_seen_at, later.toISOString());
   assert.equal(d.mail_count, 2);
   assert.equal(recentUsage(db)[0].saved_calls, 1);
+});
+
+test("deals are dated by when the email was sent, not when it was read", async () => {
+  const db = setup();
+  const model = async () => ({ deals: [{ title: "Rocky Patel Edge Toro", kind: "cigar", sale_price: 5, pack_size: 1 }] });
+  const sent = new Date(NOW.getTime() - 12 * 3_600_000); // an evening email read the next morning
+  await runPoll({ db, source: source([mail({ html: "<p>Rocky Patel Edge Toro $5.00 each</p>", date: sent })]), callModel: model, now: NOW });
+  const [d] = searchDeals(db, { now: NOW });
+  assert.equal(d.first_seen_at, sent.toISOString());
+  assert.equal(d.last_seen_at, sent.toISOString());
+  // An older copy read afterwards never moves last-seen back; a future date falls back to the read time.
+  await runPoll({ db, source: source([mail({ html: "<p>Edge Toro still $5.00 each</p>", date: new Date(sent.getTime() - 86_400_000) })]), callModel: model, now: NOW });
+  const [e] = searchDeals(db, { now: NOW });
+  assert.equal(e.first_seen_at, new Date(sent.getTime() - 86_400_000).toISOString(), "first-seen moves to the earlier email");
+  assert.equal(e.last_seen_at, sent.toISOString(), "last-seen stays at the newest email");
+  const later = new Date(NOW.getTime() + 3_600_000);
+  await runPoll({ db, source: source([mail({ html: "<p>Last call: Edge Toro $5.00 each</p>", date: new Date(NOW.getTime() + 86_400_000) })]), callModel: model, now: later });
+  assert.equal(searchDeals(db, { now: later })[0].last_seen_at, later.toISOString(), "a future-dated email counts as read time");
 });
 
 test("banners already read are not sent again; their deals are refreshed", async () => {
@@ -61,7 +79,7 @@ test("banners already read are not sent again; their deals are refreshed", async
 
   // Another email reuses the banner and has no prices of its own: no model call at all.
   const later = new Date(NOW.getTime() + 2 * 86_400_000);
-  const r = await runPoll({ db, source: source([mail({ subject: "B", html: `<p>Hello again</p>${banner}` })]), callModel: model, now: later });
+  const r = await runPoll({ db, source: source([mail({ subject: "B", html: `<p>Hello again</p>${banner}`, date: later })]), callModel: model, now: later });
   assert.ok(!r.busy);
   assert.equal(seen.length, 1);
   assert.equal(r.process.saved, 1);

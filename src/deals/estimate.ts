@@ -6,6 +6,9 @@ import { STALE_AFTER_DAYS } from "./store";
 export interface RunStats {
   /** Typical (median) length in days, from the first email to the end. */
   days: number;
+  /** The middle half of past runs: a quarter were shorter than `low`, a quarter longer than `high`. */
+  low: number;
+  high: number;
   /** Number of past deals this is based on. */
   n: number;
   /** "stated": deals whose emails gave an end date. "history": also deals that simply stopped appearing. */
@@ -30,10 +33,16 @@ const median = (xs: number[]) => {
   return s.length % 2 ? s[m] : Math.round((s[m - 1] + s[m]) / 2);
 };
 
+/** Nearest-rank quartiles: small samples give real past run lengths, never in-between values. */
+const spread = (xs: number[]) => {
+  const s = [...xs].sort((a, b) => a - b);
+  return { low: s[Math.floor((s.length - 1) * 0.25)], high: s[Math.ceil((s.length - 1) * 0.75)] };
+};
+
 function summarize(stated: number[], stopped: number[], scope: RunStats["scope"]): RunStats | null {
-  if (stated.length >= MIN_STATED) return { days: median(stated), n: stated.length, basis: "stated", scope };
+  if (stated.length >= MIN_STATED) return { days: median(stated), ...spread(stated), n: stated.length, basis: "stated", scope };
   const all = [...stated, ...stopped];
-  if (all.length >= MIN_TOTAL) return { days: median(all), n: all.length, basis: "history", scope };
+  if (all.length >= MIN_TOTAL) return { days: median(all), ...spread(all), n: all.length, basis: "history", scope };
   return null;
 }
 
@@ -99,8 +108,11 @@ function computeEndStats(db: DatabaseSync, now: Date, tz: string): EndStats {
 }
 
 export interface EndEstimate {
-  /** YYYY-MM-DD */
+  /** YYYY-MM-DD: the most likely last day. */
   date: string;
+  /** YYYY-MM-DD: the likely window, from the retailer's middle half of past runs. Equal to `date` for wording-based estimates. */
+  earliest: string;
+  latest: string;
   /** What the retailer's past deals say; null when the estimate rests on the email's own wording alone. */
   stats: RunStats | null;
   retailer: string;
@@ -140,10 +152,16 @@ export function estimateEnd(
   const lastSeen = localDate(new Date(d.last_seen_at), tz);
   // The email's own wording about a short sale beats the retailer's average.
   const cue = cueEnd(d, tz);
-  if (cue) return { date: cue.date > lastSeen ? cue.date : lastSeen, stats: s, retailer: d.retailer, cue: cue.phrase };
+  if (cue) {
+    const date = cue.date > lastSeen ? cue.date : lastSeen;
+    return { date, earliest: date, latest: date, stats: s, retailer: d.retailer, cue: cue.phrase };
+  }
   if (!s) return null;
   const first = localDate(new Date(d.first_seen_at), tz);
-  const projected = addDays(first, s.days);
   // It was still being advertised on lastSeen, so it can't have ended earlier than that.
-  return { date: projected > lastSeen ? projected : lastSeen, stats: s, retailer: d.retailer };
+  const notBefore = (days: number) => {
+    const x = addDays(first, days);
+    return x > lastSeen ? x : lastSeen;
+  };
+  return { date: notBefore(s.days), earliest: notBefore(Math.min(s.low, s.days)), latest: notBefore(Math.max(s.high, s.days)), stats: s, retailer: d.retailer };
 }

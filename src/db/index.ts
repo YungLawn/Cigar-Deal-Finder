@@ -247,6 +247,19 @@ function migrate(db: DatabaseSync): void {
   if (!apiCols.includes("saved_calls")) db.exec("ALTER TABLE api_usage ADD COLUMN saved_calls INTEGER NOT NULL DEFAULT 0");
   upgradeDeals(db);
   backfillProductKeys(db);
+  backfillFirstSeenFromMail(db);
+}
+
+/**
+ * Deals used to be dated by when the app read their email, which can be hours after it was sent (the
+ * next morning for an evening email). Once, move each deal's first-seen time back to when its first
+ * email was sent, so run lengths learned from older deals aren't a day short.
+ */
+function backfillFirstSeenFromMail(db: DatabaseSync): void {
+  if (getState(db, "first_seen_from_mail") === "1") return;
+  db.exec(`UPDATE deals SET first_seen_at = (SELECT m.received_at FROM messages m WHERE m.id = deals.message_id)
+    WHERE EXISTS (SELECT 1 FROM messages m WHERE m.id = deals.message_id AND m.received_at LIKE '____-__-__T%' AND m.received_at < deals.first_seen_at)`);
+  setState(db, "first_seen_from_mail", "1");
 }
 
 function rebuildDeals(db: DatabaseSync): void {

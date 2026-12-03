@@ -203,6 +203,25 @@ test("reports: mark ended takes a deal out of current deals without teaching the
   assert.equal(searchDeals(db, { now: day(3) }).length, 1);
 });
 
+test("once, existing deals are re-dated to when their first email was sent", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ss-sent-"));
+  const file = path.join(dir, "app.db");
+  const first = openDb(file);
+  first.prepare("INSERT INTO messages (message_id, sender_domain, from_addr, subject, received_at, auth_ok, status) VALUES ('e1','r.com','a@r.com','s','2026-12-02T23:00:00.000Z',1,'extracted'), ('e2','r.com','a@r.com','s','junk',1,'extracted')").run();
+  const ins = first.prepare("INSERT INTO deals (retailer, message_id, title, kind, search_text, dedupe_key, first_seen_at, last_seen_at) VALUES ('R', ?, ?, 'cigar', ' x ', ?, ?, ?)");
+  ins.run(1, "read late", "k1", "2026-12-03T11:48:00.000Z", "2026-12-03T11:48:00.000Z");
+  ins.run(2, "bad date", "k2", "2026-12-03T11:48:00.000Z", "2026-12-03T11:48:00.000Z");
+  first.prepare("DELETE FROM state WHERE key = 'first_seen_from_mail'").run();
+  first.close();
+  const db = openDb(file);
+  const at = (t: string) => (db.prepare("SELECT first_seen_at FROM deals WHERE title = ?").get(t) as any).first_seen_at;
+  assert.equal(at("read late"), "2026-12-02T23:00:00.000Z");
+  assert.equal(at("bad date"), "2026-12-03T11:48:00.000Z", "an unreadable email date changes nothing");
+  assert.equal(getState(db, "first_seen_from_mail"), "1");
+  db.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test("an older database gains the ended_on column", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ss-ended-"));
   const file = path.join(dir, "app.db");

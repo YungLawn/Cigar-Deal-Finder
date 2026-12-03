@@ -27,9 +27,9 @@ const statedA = [
 test("learns a retailer's typical run from stated end dates; thin retailers fall back to everyone", () => {
   const db = dealsDb([...statedA, { retailer: "B", first: "2026-10-01", last: "2026-10-01", ends: "2026-10-02" }]);
   const s = loadEndStats(db, NOW, TZ);
-  assert.deepEqual(s.byRetailer.get("A"), { days: 4, n: 3, basis: "stated", scope: "retailer" });
+  assert.deepEqual(s.byRetailer.get("A"), { days: 4, low: 3, high: 7, n: 3, basis: "stated", scope: "retailer" });
   assert.equal(s.byRetailer.has("B"), false, "one sample isn't enough for B");
-  assert.deepEqual(s.overall, { days: 4, n: 4, basis: "stated", scope: "all" });
+  assert.deepEqual(s.overall, { days: 4, low: 1, high: 7, n: 4, basis: "stated", scope: "all" });
   assert.deepEqual(s.rows.map((r) => [r.retailer, r.stated, r.days]), [["A", 3, 4], ["B", 1, null]]);
 });
 
@@ -44,7 +44,7 @@ test("with few stated dates, deals that simply stopped appearing count as histor
     stopped("2026-11-25", "2026-11-29"), // still recent: says nothing about how long it ran
   ]);
   const s = loadEndStats(db, NOW, TZ);
-  assert.deepEqual(s.byRetailer.get("C"), { days: 2, n: 5, basis: "history", scope: "retailer" });
+  assert.deepEqual(s.byRetailer.get("C"), { days: 2, low: 2, high: 4, n: 5, basis: "history", scope: "retailer" });
 });
 
 test("estimate: first day + typical run, never earlier than the last day it was advertised", () => {
@@ -64,16 +64,29 @@ test("estimates are labelled as estimates, with what they're based on", () => {
     const d = { ...base, retailer: "A", first_seen_at: `${first}T15:00:00Z`, last_seen_at: `${last}T15:00:00Z` };
     return describeEnd(d, now, TZ, 14, estimateEnd(d, stats, TZ));
   };
+  // Past runs of 3, 4 and 7 days: a window, not one confident day.
   const e = show("2026-11-30", "2026-11-30");
-  assert.equal(e.label, "Likely ends ~Fri, Dec 4");
+  assert.equal(e.label, "Likely ends Dec 3–7");
   assert.equal(e.tone, "estimate");
-  assert.match(e.detail, /Estimate from 3 past A deals \(typically ~4 days\); the email gave no end date/);
-  assert.equal(show("2026-11-26", "2026-11-29").label, "Likely ends today");
-  assert.equal(show("2026-11-27", "2026-11-29").label, "Likely ends tomorrow");
+  assert.match(e.detail, /Estimate from 3 past A deals \(most ran 3–7 days, typically ~4\); the email gave no end date/);
+  assert.equal(show("2026-11-25", "2026-11-25", new Date("2026-11-26T17:00:00Z")).label, "Likely ends Nov 28–Dec 2", "across a month");
+  assert.equal(show("2026-11-26", "2026-11-29").label, "Could end any day, likely by Dec 3", "inside the window");
+  assert.equal(show("2026-11-23", "2026-11-23").label, "Likely ends today", "last day of the window");
   const over = show("2026-11-20", "2026-11-23");
   assert.equal(over.label, "Probably over");
   assert.equal(over.tone, "ended");
   assert.match(over.detail, /Last advertised Mon, Nov 23/);
+});
+
+test("a retailer whose deals all run the same length gets a single day", () => {
+  const four = ["2026-10-01", "2026-10-08", "2026-10-15"].map((first) => ({ retailer: "A", first, last: first, ends: new Date(Date.parse(first) + 4 * 86_400_000).toISOString().slice(0, 10) }));
+  const stats = loadEndStats(dealsDb(four), NOW, TZ);
+  const d = (first: string) => ({ retailer: "A", first_seen_at: `${first}T15:00:00Z`, last_seen_at: `${first}T15:00:00Z`, expires_at: null, ends_text: null, mail_count: 1 });
+  const show = (first: string) => describeEnd(d(first), NOW, TZ, 14, estimateEnd(d(first), stats, TZ));
+  assert.equal(show("2026-11-30").label, "Likely ends ~Fri, Dec 4");
+  assert.match(show("2026-11-30").detail, /\(typically ~4 days\)/);
+  assert.equal(show("2026-11-26").label, "Likely ends today");
+  assert.equal(show("2026-11-27").label, "Likely ends tomorrow");
 });
 
 test("a sale's stated length sets the end date, ahead of the retailer's average", () => {

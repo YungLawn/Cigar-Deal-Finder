@@ -107,6 +107,7 @@ export interface UpsertResult {
   updated: number;
 }
 
+/** `now` is when the email was sent: deals are dated by the email, not by when the app got round to reading it. */
 export function upsertDeals(db: DatabaseSync, messageRowId: number, retailer: string, deals: ExtractedDeal[], now: Date): UpsertResult {
   const ts = now.toISOString();
   const find = db.prepare("SELECT id FROM deals WHERE dedupe_key = ?");
@@ -123,12 +124,13 @@ export function upsertDeals(db: DatabaseSync, messageRowId: number, retailer: st
        vitola_group = COALESCE(?, vitola_group), wrapper_group = COALESCE(?, wrapper_group), search_text = ?, dedupe_key = ?
      WHERE id = ?`,
   );
+  // An email read late (or out of order) never moves the dates the wrong way.
   const touch = db.prepare(
-    `UPDATE deals SET last_seen_at = ?, mail_count = mail_count + 1,
+    `UPDATE deals SET last_seen_at = MAX(last_seen_at, ?), first_seen_at = MIN(first_seen_at, ?), mail_count = mail_count + 1,
        expires_at = COALESCE(?, expires_at), url = COALESCE(?, url),
        promo_code = COALESCE(?, promo_code), conditions = COALESCE(?, conditions),
        ends_text = COALESCE(?, ends_text), image_url = COALESCE(image_url, ?),
-       ended_on = NULL
+       ended_on = CASE WHEN ? >= ended_on THEN NULL ELSE ended_on END
      WHERE id = ?`,
   );
   const insert = db.prepare(
@@ -163,7 +165,7 @@ export function upsertDeals(db: DatabaseSync, messageRowId: number, retailer: st
       }
     }
     if (existing) {
-      touch.run(ts, d.expiresAt ?? null, d.url ?? null, d.promoCode ?? null, d.conditions ?? null, d.endsText ?? null, d.imageUrl ?? null, existing.id);
+      touch.run(ts, ts, d.expiresAt ?? null, d.url ?? null, d.promoCode ?? null, d.conditions ?? null, d.endsText ?? null, d.imageUrl ?? null, ts, existing.id);
       out.updated++;
       continue;
     }

@@ -21,6 +21,10 @@ interface EndFields {
 const prettyDate = (d: string) =>
   new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(`${d}T12:00:00Z`));
 
+const shortDate = (d: string) => new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(`${d}T12:00:00Z`));
+/** "Dec 4–7", or "Nov 30–Dec 3" across a month. */
+const shortRange = (a: string, b: string) => (a.slice(0, 7) === b.slice(0, 7) ? `${shortDate(a)}–${Number(b.slice(8))}` : `${shortDate(a)}–${shortDate(b)}`);
+
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /**
@@ -49,12 +53,21 @@ export function describeEnd(d: EndFields, now: Date = new Date(), tz: string = a
   const age = dayDiff(lastSeen, today);
 
   if (estimate && age <= staleAfterDays) {
-    const left = dayDiff(today, estimate.date);
-    const basis = estimate.cue || !estimate.stats
+    const s = estimate.stats;
+    const runs = s && s.low !== s.high ? `most ran ${s.low}–${s.high} days, typically ~${s.days}` : `typically ~${s?.days} day${s?.days === 1 ? "" : "s"}`;
+    const basis = estimate.cue || !s
       ? `Estimate from “${estimate.cue}” in the email; it gave no end date`
-      : `Estimate from ${estimate.stats.n} past ${estimate.stats.scope === "retailer" ? estimate.retailer : "retailer"} deals (typically ~${estimate.stats.days} day${estimate.stats.days === 1 ? "" : "s"}); the email gave no end date`;
-    if (left < 0) return { label: "Probably over", detail: `${basis}. Last advertised ${prettyDate(lastSeen)}`, tone: "ended" };
-    const label = left === 0 ? "Likely ends today" : left === 1 ? "Likely ends tomorrow" : `Likely ends ~${prettyDate(estimate.date)}`;
+      : `Estimate from ${s.n} past ${s.scope === "retailer" ? estimate.retailer : "retailer"} deals (${runs}); the email gave no end date`;
+    // Past the latest likely day: over. Otherwise a single day when the window is one day, or the window.
+    if (dayDiff(today, estimate.latest) < 0) return { label: "Probably over", detail: `${basis}. Last advertised ${prettyDate(lastSeen)}`, tone: "ended" };
+    const single = (day: string) => {
+      const left = dayDiff(today, day);
+      return left <= 0 ? "Likely ends today" : left === 1 ? "Likely ends tomorrow" : `Likely ends ~${prettyDate(day)}`;
+    };
+    let label: string;
+    if (estimate.earliest === estimate.latest) label = single(estimate.latest);
+    else if (dayDiff(today, estimate.earliest) <= 0) label = estimate.latest === today ? "Likely ends today" : `Could end any day, likely by ${shortDate(estimate.latest)}`;
+    else label = `Likely ends ${shortRange(estimate.earliest, estimate.latest)}`;
     return { label, detail: basis, tone: "estimate" };
   }
   const seen = d.mail_count > 1 ? `in ${d.mail_count} emails, most recently` : "in an email";
