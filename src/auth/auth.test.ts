@@ -1,8 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { openMemoryDb } from "../db";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { openDb, openMemoryDb } from "../db";
 import { hashPassword, verifyPassword } from "./password";
-import { createUser, endSession, login, resetPassword, userForToken } from "./service";
+import { createUser, endSession, login, resetPassword, setUsername, userForToken } from "./service";
+import { greeting } from "../lib/dates";
 
 const NOW = new Date("2026-11-30T12:00:00Z");
 const PW = "correct horse battery";
@@ -27,7 +31,7 @@ test("create user, log in, session lookup and logout", async () => {
   const r = await login(db, "ME@example.com", PW, NOW);
   assert.ok(r.ok);
   const u = userForToken(db, r.token, NOW);
-  assert.deepEqual(u, { id, email: "me@example.com", name: "Me", is_admin: true, terms_accepted: false });
+  assert.deepEqual(u, { id, email: "me@example.com", username: "meuser", name: "Me", is_admin: true, terms_accepted: false });
 
   const stored = db.prepare("SELECT token_hash FROM sessions").get() as { token_hash: string };
   assert.notEqual(stored.token_hash, r.token, "only a hash is stored");
@@ -111,4 +115,58 @@ test("clientIp only trusts the configured header", async () => {
   assert.equal(clientIp(get, { CLIENT_IP_HEADER: "x-real-ip" }), "9.9.9.9");
   assert.equal(clientIp(get, { CLIENT_IP_HEADER: "X-Forwarded-For" }), "5.6.7.8", "last hop, added by our own proxy");
   assert.equal(clientIp(() => "<script>", { CLIENT_IP_HEADER: "x" }), null);
+});
+
+test("username: derived from the email, unique ignoring case, validated", () => {
+  const db = openMemoryDb();
+  createUser(db, { email: "Sam.Smith@x.com", name: "Sam", password: PW }, NOW);
+  createUser(db, { email: "sam.smith@y.com", name: "Sam 2", password: PW }, NOW);
+  const names = (db.prepare("SELECT username FROM users ORDER BY id").all() as { username: string }[]).map((r) => r.username);
+  assert.deepEqual(names, ["sam.smith", "sam.smith2"]);
+  assert.throws(() => createUser(db, { email: "z@x.com", name: "Z", password: PW, username: "SAM.SMITH" }, NOW), /username is taken/);
+  assert.throws(() => createUser(db, { email: "z@x.com", name: "Z", password: PW, username: "a@b" }, NOW), /3-30 characters/);
+  assert.throws(() => createUser(db, { email: "z@x.com", name: "Z", password: PW, username: "ab" }, NOW), /3-30 characters/);
+  const id = createUser(db, { email: "q@x.com", name: "Q", password: PW }, NOW); // "q" is too short to use as is
+  assert.equal(setUsername(db, id, " Quinn_99 "), "Quinn_99");
+  assert.throws(() => setUsername(db, id, "sam.smith"), /taken/);
+  assert.equal(setUsername(db, id, "QUINN_99"), "QUINN_99", "may change the case of your own name");
+});
+
+test("sign in with username or email; both share one lockout", async () => {
+  const db = openMemoryDb();
+  createUser(db, { email: "a@x.com", name: "A", password: PW, username: "Alpha" }, NOW);
+  assert.ok((await login(db, "alpha", PW, NOW)).ok, "username, any case");
+  assert.ok((await login(db, " ALPHA ", PW, NOW)).ok);
+  assert.ok((await login(db, "a@x.com", PW, NOW)).ok, "email");
+  assert.deepEqual(await login(db, "ghost", PW, NOW), { ok: false, reason: "invalid" });
+  for (let i = 0; i < 3; i++) await login(db, "alpha", "wrong-password!", NOW);
+  for (let i = 0; i < 2; i++) await login(db, "a@x.com", "wrong-password!", NOW);
+  assert.deepEqual(await login(db, "alpha", PW, NOW), { ok: false, reason: "throttled" }, "failures by either name add up");
+  assert.deepEqual(await login(db, "a@x.com", PW, NOW), { ok: false, reason: "throttled" });
+});
+
+test("older accounts get a username when the database is upgraded", () => {
+  const dir = mkdtempSync(join(tmpdir(), "ss-"));
+  const file = join(dir, "app.db");
+  try {
+    const first = openDb(file);
+    first.exec("DROP INDEX idx_users_username; ALTER TABLE users DROP COLUMN username"); // what a v1.1 database looks like
+    first.exec("INSERT INTO users (email, name, password_hash, created_at) VALUES ('old.timer@x.com','Old','h','2026-01-01'), ('old.timer@y.com','Old2','h','2026-01-02'), ('ab@x.com','Ab','h','2026-01-03')");
+    first.close();
+    const upgraded = openDb(file);
+    const names = (upgraded.prepare("SELECT username FROM users ORDER BY id").all() as { username: string }[]).map((r) => r.username);
+    assert.deepEqual(names, ["old.timer", "old.timer2", "abuser"]);
+    upgraded.close();
+    openDb(file).close(); // opening again changes nothing
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("greeting follows the hour in the app's timezone", () => {
+  const at = (iso: string) => greeting(new Date(iso), "America/New_York");
+  assert.equal(at("2026-12-01T14:00:00Z"), "Good morning"); // 9am
+  assert.equal(at("2026-12-01T18:00:00Z"), "Good afternoon"); // 1pm
+  assert.equal(at("2026-12-01T23:30:00Z"), "Good evening"); // 6:30pm
+  assert.equal(at("2026-12-01T06:30:00Z"), "Good evening"); // 1:30am
 });

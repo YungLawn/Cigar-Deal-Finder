@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.2.0 — Browse before signing in, usernames and a greeting (2026-12-03)
+- **Deals and Compare are open to visitors.** Anyone can browse and search deals and compare prices without an account, so the app's value is visible at a glance. Alerts, Account, Log out, Reports, People and Senders appear only after signing in. Visitors see "Sign in to watch" on deals instead of Watch and Report; everything else on those pages still works. Signed-in people who haven't yet accepted the 21+ terms are still sent to `/welcome`; the 21+ notice stays in the footer for everyone.
+- **Usernames.** Every account has a unique username (3-30 letters, numbers, dots, underscores or hyphens; not case-sensitive). Existing accounts get one automatically from their email (for example `sam.smith` from `sam.smith@example.com`, with a number added if taken). Change it on the Account page; admins can pick one when adding a person (`--username` for `npm run user:add`), otherwise one is derived.
+- **Sign in with a username or an email**, plus the password. The 5-failures-per-15-minutes limit counts both ways in together, per account.
+- **Greeting in the header:** "Good morning/afternoon/evening, *username*", by the hour in `APP_TIMEZONE`. Visitors see Deals, Compare and Sign in.
+- **Page menu:** a hamburger menu on the left holds the page links (Deals, Compare, Alerts, Account and, for admins, Reports, People and Senders), with a badge on the button when there are unread alerts or open reports. Works on phones.
+- **Light/dark toggle** in that menu. It follows the device setting until you choose, then remembers your choice (a small `cc_theme` cookie).
+- The Watch button no longer sits inside a paragraph (invalid HTML that caused a hydration warning).
+- Logging out now returns to the Deals page.
+- 153 tests.
+
 ## 1.1.1 — Safeguards for a small group of users (2026-12-02)
 - **21+ agreement:** everyone confirms they are 21 or older and accepts the terms once, at first sign-in (`/welcome`). The time is recorded. Existing accounts are asked on their next visit.
 - **Terms and privacy page** (`/terms`), readable without signing in and linked from the footer and login page.

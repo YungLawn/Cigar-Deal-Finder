@@ -2,7 +2,7 @@ import { requireUser } from "@/auth/session";
 import { getDb } from "@/db";
 import { getEmailMode } from "@/auth/service";
 import { MIN_PASSWORD_LENGTH } from "@/auth/password";
-import { changePasswordAction, setEmailModeAction } from "../actions";
+import { changePasswordAction, setEmailModeAction, setUsernameAction } from "../actions";
 
 const OPTIONS = [
   { value: "instant", label: "Instant", help: "An email as soon as a watched deal turns up." },
@@ -18,9 +18,14 @@ export default async function Account({ searchParams }: { searchParams: Promise<
     <section className="panel">
       <h2>Your account</h2>
       <p className="muted">{user.name} · {user.email}</p>
-      <h3>Alert emails</h3>
       {error && <p className="error">{error}</p>}
       {saved && <p className="notice">Saved.</p>}
+      <h3>Username</h3>
+      <form action={setUsernameAction} className="stack narrow-form">
+        <label>Shown at the top of every page. You can also sign in with it.<input name="username" defaultValue={user.username} autoCapitalize="none" spellCheck={false} minLength={3} maxLength={30} required /></label>
+        <div><button className="primary">Save username</button></div>
+      </form>
+      <h3>Alert emails</h3>
       <form action={setEmailModeAction} className="stack">
         {OPTIONS.map((o) => (
           <label key={o.value} className="radio">

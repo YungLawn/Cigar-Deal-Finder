@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { requireUser } from "@/auth/session";
+import { redirect } from "next/navigation";
+import { getCurrentUser } from "@/auth/session";
 import { getDb } from "@/db";
 import { listBrands, listFacets, listRetailers, searchDeals, type DealRow, type DealSort } from "@/deals/store";
 import { loadEndStats } from "@/deals/estimate";
@@ -18,7 +19,9 @@ const KIND_LABEL: Record<(typeof KINDS)[number], string> = { cigar: "cigar", sam
 const num = (s?: string) => (s && Number.isFinite(Number(s)) && Number(s) > 0 ? Number(s) : undefined);
 
 export default async function Deals({ searchParams }: { searchParams: Promise<Params> }) {
-  const user = await requireUser();
+  // Anyone can browse deals; only watching and reporting need an account.
+  const user = await getCurrentUser();
+  if (user && !user.terms_accepted) redirect("/welcome");
   const p = await searchParams;
   const db = getDb();
   const maxDollars = num(p.max);
@@ -48,9 +51,9 @@ export default async function Deals({ searchParams }: { searchParams: Promise<Pa
     limit: 200,
   });
   const history = loadHistory(db, deals.map((d) => d.product_key).filter((k): k is string => !!k));
-  const watched = new Set(listWatches(db, user.id).map((w) => w.query));
-  const reportedByMe = userOpenFlags(db, user.id);
-  const openReports = user.is_admin
+  const watched = new Set(user ? listWatches(db, user.id).map((w) => w.query) : []);
+  const reportedByMe = user ? userOpenFlags(db, user.id) : new Set<number>();
+  const openReports = user?.is_admin
     ? new Map((db.prepare("SELECT deal_id, COUNT(*) AS n FROM deal_flags WHERE resolved_at IS NULL GROUP BY deal_id").all() as unknown as { deal_id: number; n: number }[]).map((r) => [r.deal_id, r.n]))
     : new Map<number, number>();
   const retailers = listRetailers(db);
@@ -102,7 +105,7 @@ export default async function Deals({ searchParams }: { searchParams: Promise<Pa
       {p.flagerror && <p className="error">{p.flagerror}</p>}
       {p.q && (
         <p className="muted">
-          <Link href={`/alerts?q=${encodeURIComponent(tokenize(p.q).join(" "))}`}>Alert me when “{p.q}” goes on sale →</Link>
+          <Link href={user ? `/alerts?q=${encodeURIComponent(tokenize(p.q).join(" "))}` : "/login"}>{user ? "Alert me" : "Sign in to be alerted"} when “{p.q}” goes on sale →</Link>
         </p>
       )}
 
@@ -126,6 +129,7 @@ export default async function Deals({ searchParams }: { searchParams: Promise<Pa
               now={now}
               stats={stats}
               ctx={d.product_key ? priceContext({ id: d.id, wrapper_group: d.wrapper_group, unit: unitCents(d) }, history.get(d.product_key) ?? []) : undefined}
+              signedIn={!!user}
               watching={watched.has(watchQueryFor(d))}
               reported={reportedByMe.has(d.id)}
               reports={openReports.get(d.id)}

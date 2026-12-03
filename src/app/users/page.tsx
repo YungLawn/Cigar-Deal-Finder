@@ -33,6 +33,7 @@ export default async function Users({ searchParams }: { searchParams: Promise<{ 
         <form action={addUserAction} className="row">
           <label>Name<input name="name" required maxLength={60} /></label>
           <label>Email<input name="email" type="email" required /></label>
+          <label>Username (optional)<input name="username" autoCapitalize="none" spellCheck={false} maxLength={30} placeholder="from the email" /></label>
           <label className="check"><input type="checkbox" name="admin" value="1" /> Admin</label>
           <button className="primary">Add</button>
         </form>
@@ -43,7 +44,7 @@ export default async function Users({ searchParams }: { searchParams: Promise<{ 
           <div key={u.id} className="deal slim">
             <div>
               <strong>{u.name}</strong>{u.is_admin && <span className="pill">admin</span>}{u.id === me.id && <span className="muted"> (you)</span>}
-              <p className="muted">{u.email} · joined {u.created_at.slice(0, 10)} · {u.watches} watch{u.watches === 1 ? "" : "es"} · email: {u.email_mode} · {u.sessions} signed-in device{u.sessions === 1 ? "" : "s"}</p>
+              <p className="muted">@{u.username} · {u.email} · joined {u.created_at.slice(0, 10)} · {u.watches} watch{u.watches === 1 ? "" : "es"} · email: {u.email_mode} · {u.sessions} signed-in device{u.sessions === 1 ? "" : "s"}</p>
             </div>
             <div className="actions">
               <form action={resetUserAction}>

@@ -33,3 +33,9 @@ export function dayDiff(a: string, b: string): number {
 export function addDays(date: string, n: number): string {
   return new Date(Date.parse(`${date}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 }
+
+/** "Good morning" / "Good afternoon" / "Good evening" by the hour in the app's timezone. */
+export function greeting(now: Date, tz: string = appTimeZone()): string {
+  const hour = Number(new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "2-digit", hourCycle: "h23" }).format(now));
+  return hour < 5 ? "Good evening" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+}

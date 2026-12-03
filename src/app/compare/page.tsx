@@ -1,12 +1,14 @@
 import Link from "next/link";
-import { requireUser } from "@/auth/session";
+import { redirect } from "next/navigation";
+import { getCurrentUser } from "@/auth/session";
 import { getDb } from "@/db";
 import { compareProducts } from "@/deals/compare";
 import { formatPrice } from "@/lib/format";
 import { PriceHistory } from "../DealCard";
 
 export default async function Compare({ searchParams }: { searchParams: Promise<{ q?: string; all?: string }> }) {
-  await requireUser();
+  const user = await getCurrentUser();
+  if (user && !user.terms_accepted) redirect("/welcome");
   const { q, all } = await searchParams;
   const r = compareProducts(getDb(), { q, includeSingle: all === "1", limit: 100 });
 

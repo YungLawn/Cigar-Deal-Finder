@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { upgradeDeals } from "../deals/maintenance";
 import { backfillProductKeys } from "../deals/product";
+import { usernameFromEmail } from "../auth/username";
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS state (
@@ -202,6 +203,15 @@ CREATE INDEX IF NOT EXISTS idx_deals_product ON deals(product_key);
 
 const columnsOf = (db: DatabaseSync, table: string) => (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name);
 
+/** People who signed up before usernames existed get one taken from their email, so they can sign in with it right away. */
+function backfillUsernames(db: DatabaseSync): void {
+  const missing = db.prepare("SELECT id, email FROM users WHERE username IS NULL OR username = '' ORDER BY id").all() as { id: number; email: string }[];
+  const exists = db.prepare("SELECT 1 FROM users WHERE username = ? COLLATE NOCASE");
+  for (const u of missing) {
+    db.prepare("UPDATE users SET username = ? WHERE id = ?").run(usernameFromEmail(u.email, (c) => !!exists.get(c)), u.id);
+  }
+}
+
 /**
  * Brings a database made by an older version up to date. Columns are added in place; the deals
  * table is rebuilt once because SQLite can't relax NOT NULL or a CHECK on an existing column
@@ -226,6 +236,9 @@ function migrate(db: DatabaseSync): void {
   if (!userCols.includes("email_mode")) db.exec("ALTER TABLE users ADD COLUMN email_mode TEXT NOT NULL DEFAULT 'instant' CHECK (email_mode IN ('instant','daily','off'))");
   if (!userCols.includes("last_digest_on")) db.exec("ALTER TABLE users ADD COLUMN last_digest_on TEXT");
   if (!userCols.includes("terms_accepted_at")) db.exec("ALTER TABLE users ADD COLUMN terms_accepted_at TEXT");
+  if (!userCols.includes("username")) db.exec("ALTER TABLE users ADD COLUMN username TEXT");
+  backfillUsernames(db);
+  db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username ON users(username COLLATE NOCASE)");
   const sql = (db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'deals'").get() as { sql: string }).sql;
   if (!sql.includes("'promo'") || /sale_price_cents\s+INTEGER\s+NOT NULL/i.test(sql)) rebuildDeals(db);
   db.exec(DEAL_INDEXES);

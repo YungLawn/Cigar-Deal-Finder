@@ -6,14 +6,14 @@ import { askHidden } from "./prompt";
 
 async function main() {
   const { values } = parseArgs({
-    options: { email: { type: "string" }, name: { type: "string" }, admin: { type: "boolean", default: false } },
+    options: { email: { type: "string" }, username: { type: "string" }, name: { type: "string" }, admin: { type: "boolean", default: false } },
   });
   if (!values.email || !values.name) {
-    console.error('Usage: npm run user:add -- --email you@example.com --name "Your Name" [--admin]');
+    console.error('Usage: npm run user:add -- --email you@example.com --name "Your Name" [--username handle] [--admin]');
     process.exit(1);
   }
   const pw = await askHidden(`Password (min ${MIN_PASSWORD_LENGTH} characters, not shown): `);
-  createUser(getDb(), { email: values.email, name: values.name, password: pw, isAdmin: values.admin }, new Date());
+  createUser(getDb(), { email: values.email, name: values.name, username: values.username, password: pw, isAdmin: values.admin }, new Date());
   console.log(`Created ${values.admin ? "admin " : ""}user ${values.email.toLowerCase()}.`);
 }
 

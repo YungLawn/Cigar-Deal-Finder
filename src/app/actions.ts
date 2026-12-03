@@ -6,7 +6,7 @@ import { clientIp, cookieSecure } from "@/lib/config";
 import { checkLinks, resetLinkChecks } from "@/links/check";
 import { revalidatePath } from "next/cache";
 import { getDb, getState } from "@/db";
-import { acceptTerms, changePassword, createUser, login, removeUser, resetPasswordById, setEmailMode, temporaryPassword } from "@/auth/service";
+import { acceptTerms, changePassword, createUser, login, removeUser, resetPasswordById, setEmailMode, setUsername, temporaryPassword } from "@/auth/service";
 import { watchQueryFor } from "@/deals/product";
 import { flagDeal, resolveFlagsForDeal, type Resolution } from "@/deals/flags";
 import { clearSession, getCurrentUser, requireAdmin, requireUser, setSessionCookie } from "@/auth/session";
@@ -37,7 +37,7 @@ export async function loginAction(form: FormData) {
 
 export async function logoutAction() {
   await clearSession();
-  redirect("/login");
+  redirect("/");
 }
 
 export async function addWatchAction(form: FormData) {
@@ -186,7 +186,7 @@ export async function addUserAction(form: FormData) {
   await requireAdmin();
   const password = temporaryPassword();
   try {
-    createUser(getDb(), { email: text(form, "email"), name: text(form, "name"), password, isAdmin: form.get("admin") === "1" }, new Date());
+    createUser(getDb(), { email: text(form, "email"), name: text(form, "name"), username: text(form, "username"), password, isAdmin: form.get("admin") === "1" }, new Date());
   } catch (e) {
     redirect(`/users?error=${encodeURIComponent(e instanceof Error ? e.message : "Could not add")}`);
   }
@@ -216,6 +216,17 @@ export async function removeUserAction(form: FormData) {
   }
   revalidatePath("/users");
   redirect("/users");
+}
+
+export async function setUsernameAction(form: FormData) {
+  const user = await requireUser();
+  try {
+    setUsername(getDb(), user.id, text(form, "username"));
+  } catch (e) {
+    redirect(`/account?error=${encodeURIComponent(e instanceof Error ? e.message : "Could not save")}`);
+  }
+  revalidatePath("/", "layout");
+  redirect("/account?saved=1");
 }
 
 export async function changePasswordAction(form: FormData) {

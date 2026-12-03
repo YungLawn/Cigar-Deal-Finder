@@ -14,6 +14,8 @@ export interface CardProps {
   stats: EndStats;
   ctx?: PriceContext;
   /** The viewer already has a watch for this cigar. */
+  /** Someone is signed in; visitors only see the deal itself, with a prompt to sign in to watch it. */
+  signedIn: boolean;
   watching: boolean;
   /** The viewer has reported this deal and it's still waiting for review. */
   reported: boolean;
@@ -37,7 +39,7 @@ export function PriceHistory({ ctx }: { ctx?: PriceContext }) {
   );
 }
 
-export function DealCard({ d, now, stats, ctx, watching, reported, reports }: CardProps) {
+export function DealCard({ d, now, stats, ctx, signedIn, watching, reported, reports }: CardProps) {
   const end = describeEnd(d, now, undefined, undefined, estimateEnd(d, stats));
   return (
     <article className="deal">
@@ -56,13 +58,14 @@ export function DealCard({ d, now, stats, ctx, watching, reported, reports }: Ca
         {d.promo_code && <p>Code <code>{d.promo_code}</code></p>}
         {d.kind === "promo" && !d.promo_code && <p className="muted">No code listed in the email{d.url ? "; the offer may apply only through its own link" : ""}</p>}
         <PriceHistory ctx={ctx} />
-        <p className="actions">
+        <div className="actions">
           {d.url && <a href={d.url} target="_blank" rel="noopener noreferrer nofollow">View at {d.retailer} ↗</a>}
           {(d.link_status === "mismatch" || d.link_status === "dead") && (
             <span className="pill warn" title={d.link_note ?? undefined}>{d.link_status === "dead" ? "Link broken" : "Link may be wrong"}</span>
           )}
           {d.kind === "cigar" && d.product_key && <Link href={`/compare?q=${encodeURIComponent(d.product_key.replace(/\|/g, " "))}&all=1`}>Compare prices</Link>}
-          {d.kind !== "accessory" && (
+          {d.kind !== "accessory" && !signedIn && <Link href="/login">Sign in to watch</Link>}
+          {d.kind !== "accessory" && signedIn && (
             watching ? (
               <span className="muted">Watching ✓</span>
             ) : (
@@ -73,8 +76,8 @@ export function DealCard({ d, now, stats, ctx, watching, reported, reports }: Ca
             )
           )}
           {reports ? <span className="pill warn">{reports} report{reports === 1 ? "" : "s"}</span> : null}
-        </p>
-        {reported ? (
+        </div>
+        {!signedIn ? null : reported ? (
           <p className="muted small">You reported this. Thanks, it will be reviewed.</p>
         ) : (
           <details className="flag">

@@ -10,8 +10,8 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
     <form action={loginAction} className="panel narrow">
       <h1>Log in</h1>
       {error === "throttled" && <p className="error">Too many failed attempts. Try again in 15 minutes.</p>}
-      {error === "invalid" && <p className="error">Wrong email or password.</p>}
-      <label>Email<input name="email" type="email" autoComplete="username" required autoFocus /></label>
+      {error === "invalid" && <p className="error">Wrong username, email or password.</p>}
+      <label>Username or email<input name="email" type="text" autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={254} required autoFocus /></label>
       <label>Password<input name="password" type="password" autoComplete="current-password" required /></label>
       <button className="primary">Log in</button>
       <p className="muted">Accounts are created by the site owner. <Link href="/terms">Terms and privacy</Link></p>

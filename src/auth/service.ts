@@ -1,10 +1,13 @@
 import type { DatabaseSync } from "node:sqlite";
 import { createHash, randomBytes } from "node:crypto";
 import { DUMMY_HASH, hashPassword, verifyPasswordAsync } from "./password";
+import { usernameFromEmail, validateUsername } from "./username";
 
 export interface User {
   id: number;
   email: string;
+  /** What they sign in with (or their email) and what the header greets them as. Unique, ignoring case. */
+  username: string;
   name: string;
   is_admin: boolean;
   /** Has agreed to the 21+ and terms notice shown at first sign-in. */
@@ -21,20 +24,30 @@ const MAX_FAILURES_PER_IP = 20;
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 const normEmail = (e: string) => e.trim().toLowerCase();
 
-export function createUser(db: DatabaseSync, input: { email: string; name: string; password: string; isAdmin?: boolean }, now: Date): number {
+export function createUser(db: DatabaseSync, input: { email: string; name: string; password: string; isAdmin?: boolean; username?: string }, now: Date): number {
   const email = normEmail(input.email);
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("That doesn't look like an email address.");
   if (!input.name.trim()) throw new Error("A name is required.");
+  const username = input.username?.trim() ? validateUsername(input.username) : usernameFromEmail(email, (c) => !!db.prepare("SELECT 1 FROM users WHERE username = ? COLLATE NOCASE").get(c));
   const hash = hashPassword(input.password);
   try {
     const r = db
-      .prepare("INSERT INTO users (email, name, password_hash, is_admin, created_at) VALUES (?,?,?,?,?)")
-      .run(email, input.name.trim().slice(0, 60), hash, input.isAdmin ? 1 : 0, now.toISOString());
+      .prepare("INSERT INTO users (email, username, name, password_hash, is_admin, created_at) VALUES (?,?,?,?,?,?)")
+      .run(email, username, input.name.trim().slice(0, 60), hash, input.isAdmin ? 1 : 0, now.toISOString());
     return Number(r.lastInsertRowid);
   } catch (e) {
-    if (/UNIQUE/.test(String(e))) throw new Error("A user with that email already exists.");
+    if (/UNIQUE/.test(String(e))) throw new Error(/users\.email/.test(String(e)) ? "A user with that email already exists." : "That username is taken.");
     throw e;
   }
+}
+
+/** Lets a signed-in person pick a different username. Taken names (ignoring case) are refused. */
+export function setUsername(db: DatabaseSync, userId: number, raw: string): string {
+  const username = validateUsername(raw);
+  const clash = db.prepare("SELECT id FROM users WHERE username = ? COLLATE NOCASE AND id != ?").get(username, userId);
+  if (clash) throw new Error("That username is taken.");
+  db.prepare("UPDATE users SET username = ? WHERE id = ?").run(username, userId);
+  return username;
 }
 
 /** Sets a new password, signs the user out everywhere, and clears any login lockout. For the owner, from the command line. */
@@ -66,18 +79,23 @@ let inFlight = 0;
  * Each attempt is recorded before the password is checked (and cleared on success), so
  * a burst of simultaneous guesses can't slip past the limit while earlier ones are still hashing.
  */
-export async function login(db: DatabaseSync, emailIn: string, password: string, now: Date, ip: string | null = null): Promise<LoginResult> {
-  const email = normEmail(emailIn).slice(0, 254);
-  if (recentFailures(db, email, now) >= MAX_FAILURES || inFlight >= MAX_CONCURRENT_LOGINS) return { ok: false, reason: "throttled" };
+export async function login(db: DatabaseSync, identifier: string, password: string, now: Date, ip: string | null = null): Promise<LoginResult> {
+  // Either an email or a username; only emails contain "@".
+  const ident = normEmail(identifier).slice(0, 254);
+  const row = db
+    .prepare(ident.includes("@") ? "SELECT id, email, password_hash FROM users WHERE email = ?" : "SELECT id, email, password_hash FROM users WHERE username = ? COLLATE NOCASE")
+    .get(ident) as { id: number; email: string; password_hash: string } | undefined;
+  // Failures are counted per account (its email), so the two ways in share one limit; unknown names are counted as typed.
+  const key = row?.email ?? ident;
+  if (recentFailures(db, key, now) >= MAX_FAILURES || inFlight >= MAX_CONCURRENT_LOGINS) return { ok: false, reason: "throttled" };
   if (ip) {
     const n = (db.prepare("SELECT COUNT(*) AS n FROM login_failures WHERE ip = ? AND at > ?").get(ip, now.getTime() - WINDOW_MS) as { n: number }).n;
     if (n >= MAX_FAILURES_PER_IP) return { ok: false, reason: "throttled" };
   }
 
   db.prepare("DELETE FROM login_failures WHERE at < ?").run(now.getTime() - WINDOW_MS);
-  db.prepare("INSERT INTO login_failures (email, at, ip) VALUES (?, ?, ?)").run(email, now.getTime(), ip);
+  db.prepare("INSERT INTO login_failures (email, at, ip) VALUES (?, ?, ?)").run(key, now.getTime(), ip);
 
-  const row = db.prepare("SELECT id, password_hash FROM users WHERE email = ?").get(email) as { id: number; password_hash: string } | undefined;
   inFlight++;
   let good: boolean;
   try {
@@ -86,7 +104,7 @@ export async function login(db: DatabaseSync, emailIn: string, password: string,
     inFlight--;
   }
   if (!good || !row) return { ok: false, reason: "invalid" };
-  db.prepare("DELETE FROM login_failures WHERE email = ?").run(email);
+  db.prepare("DELETE FROM login_failures WHERE email = ?").run(key);
   return { ok: true, ...startSession(db, row.id, now) };
 }
 
@@ -102,11 +120,11 @@ export function userForToken(db: DatabaseSync, token: string | undefined, now: D
   if (!token) return null;
   const row = db
     .prepare(
-      `SELECT u.id, u.email, u.name, u.is_admin, u.terms_accepted_at FROM sessions s JOIN users u ON u.id = s.user_id
+      `SELECT u.id, u.email, u.username, u.name, u.is_admin, u.terms_accepted_at FROM sessions s JOIN users u ON u.id = s.user_id
        WHERE s.token_hash = ? AND s.expires_at > ?`,
     )
-    .get(sha256(token), now.toISOString()) as { id: number; email: string; name: string; is_admin: number; terms_accepted_at: string | null } | undefined;
-  return row ? { id: row.id, email: row.email, name: row.name, is_admin: !!row.is_admin, terms_accepted: !!row.terms_accepted_at } : null;
+    .get(sha256(token), now.toISOString()) as { id: number; email: string; username: string; name: string; is_admin: number; terms_accepted_at: string | null } | undefined;
+  return row ? { id: row.id, email: row.email, username: row.username, name: row.name, is_admin: !!row.is_admin, terms_accepted: !!row.terms_accepted_at } : null;
 }
 
 export function endSession(db: DatabaseSync, token: string | undefined): void {
@@ -141,7 +159,7 @@ export interface UserListing extends User {
 export function listUsers(db: DatabaseSync): UserListing[] {
   const rows = db
     .prepare(
-      `SELECT u.id, u.email, u.name, u.is_admin, u.created_at, u.email_mode,
+      `SELECT u.id, u.email, u.username, u.name, u.is_admin, u.created_at, u.email_mode,
          (SELECT COUNT(*) FROM watches w WHERE w.user_id = u.id) AS watches,
          (SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.id) AS sessions
        FROM users u ORDER BY u.created_at, u.id`,

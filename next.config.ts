@@ -5,6 +5,9 @@ const nextConfig: NextConfig = {
   // Node-only libraries used by the mail poller; keep them out of the bundle.
   serverExternalPackages: ["imapflow", "mailparser", "nodemailer", "@anthropic-ai/sdk"],
   poweredByHeader: false,
+  // `npm run dev` only: lets a phone on the same Wi-Fi load the dev server by this computer's local address.
+  // Without it the dev server refuses the page's scripts, so buttons that need JavaScript (the menu) do nothing.
+  allowedDevOrigins: ["192.168.*.*", "10.*.*.*", ...Array.from({ length: 16 }, (_, i) => `172.${16 + i}.*.*`), "*.local"],
   async headers() {
     return [
       {

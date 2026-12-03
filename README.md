@@ -17,9 +17,9 @@ Retailer newsletters ─▶ Gmail inbox ─IMAP─▶ trust checks ─▶ cleanu
 - **Extraction (`src/extract`):** the email is cleaned up (hidden text, footers and tracking images dropped, links numbered so the model never sees or invents a URL). The Claude API returns structured deals, and every field is validated; implausible rows are discarded rather than stored.
 - **Storage (`src/db`, `src/deals`):** one row per deal, de-duplicated across emails and resends. A normalised product key (brand, line, size) lets the same cigar be matched across retailers, and price history is built from the stored rows.
 - **Features (`src/app`, `src/alerts`, `src/links`):** search and filters, a compare page, price history with a "lowest we've seen" badge, watches with in-app and email alerts, an automatic link checker, and "looks wrong?" reports for admins.
-- **Accounts and safety (`src/auth`, `src/proxy.ts`):** scrypt passwords, hashed session tokens, per-email and per-address login limits, a request limit, a per-request Content-Security-Policy nonce, and a 21+ agreement with a terms page.
+- **Accounts and safety (`src/auth`, `src/proxy.ts`):** scrypt passwords, hashed session tokens, sign in by username or email, per-account and per-address login limits, a request limit, a per-request Content-Security-Policy nonce, and a 21+ agreement with a terms page.
 - **Operations (`src/ops`):** a daily database backup, an email and banner when inbox checking has failed for a day, and cost guards (a cap on model calls per check and a daily token budget).
-- **Tests:** 149 automated tests (`npm test`) cover the extraction rules, matching, accounts and limits using fake mail and a fake model.
+- **Tests:** 153 automated tests (`npm test`) cover the extraction rules, matching, accounts and limits using fake mail and a fake model.
 
 ## Setup
 
@@ -43,7 +43,7 @@ Create a key at console.anthropic.com and put it in `ANTHROPIC_API_KEY`. Reading
 
 ### 3. Create your account
 ```
-npm run user:add -- --email you@example.com --name "You" --admin
+npm run user:add -- --email you@example.com --username you --name "You" --admin
 ```
 Run it again without `--admin` for each friend. There is no public sign-up.
 
@@ -52,7 +52,7 @@ Run it again without `--admin` for each friend. There is no public sign-up.
 npm run build
 npm run start      # or: npm run dev
 ```
-Open http://localhost:3000, log in, then go to **Senders** and press **Check inbox now**.
+Open http://localhost:3000 (Deals and Compare are open to visitors), sign in with your username or email, then go to **Senders** and press **Check inbox now**.
 
 ## How mail is trusted
 - A sender is **never read until you approve it** on the Senders page. New senders show up there as "waiting".
@@ -97,7 +97,7 @@ Set `POLL_EVERY_MINUTES` to have the running server check automatically.
 - `DAILY_TOKEN_BUDGET` (optional) is a hard daily limit on model tokens, counted per calendar day in `APP_TIMEZONE`. Once it is reached, new emails wait for tomorrow (nothing is lost). It is checked before each email, so the last email can run slightly over. Web lookups are not counted in it.
 - Failed model calls are handled by cause: network trouble, a busy service and rate limits are retried (up to 6 times, and a check pauses after two in a row); a cut-off answer is not retried; an odd answer gets one more try. A bad key, wrong model name or empty account stops the check and leaves every email untouched; the Senders page says why, and pressing "Check now" after fixing it reads them.
 - The default model is the smallest one. Setting `EXTRACT_MODEL` to a larger model increases cost per email.
-- Login is limited to 5 failures per email per 15 minutes (counted before the password is checked, so simultaneous guesses can't slip past) and at most 4 password checks run at once; up to 50 watches per user.
+- Login is limited to 5 failures per account per 15 minutes (username and email count together) (counted before the password is checked, so simultaneous guesses can't slip past) and at most 4 password checks run at once; up to 50 watches per user.
 
 ## Security notes
 - **Sessions and cookies:** random 256-bit tokens, stored only as hashes; cookies are HttpOnly, SameSite=Lax, and Secure automatically when `APP_BASE_URL` is an https address (HSTS is sent then too). Passwords use scrypt, run off the main thread.
