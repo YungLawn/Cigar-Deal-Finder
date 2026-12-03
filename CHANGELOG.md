@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.2 — End-date estimates refresh when an end date is edited (2026-12-03)
+- **Fix:** the learned run lengths were reused until a deal was added or re-seen, so end dates recorded directly on existing deals did not change estimates until the next new email or a restart. They now refresh as soon as any end date is added or changed.
+- 167 tests.
+
 ## 1.5.1 — Estimates that read a sale's stated length, and no stale links (2026-12-03)
 - **End-date estimates use a sale's stated length.** When an email gave no end date, the estimate used only the retailer's average run. Now, if the deal's own wording states how long it lasts (**"24, 48 or 72 hour sale"**, "for the next 24 hours", **"today only"**, **"flash sale"**), that sets the date instead, and the label quotes the phrase: "Estimate from “24 hour sale” in the email; it gave no end date". A sale that wording says is over reads "Probably over". Holiday names ("Cyber Monday clearance", "Black Friday weekend") and "weekend" are deliberately **not** used: they name the sale rather than end it, and retailers often extend them. Shipping wording such as "ships within 24 hours" is ignored.
 - **A deal's link no longer keeps an old destination.** When a newer email gives an existing deal a different link, the destination found by the link checker for the old link is no longer shown for the new one (it is often a sale that has since ended). Until the new link is checked, visitors see no "View" link on that deal and signed-in people get the new email link with tracking removed.

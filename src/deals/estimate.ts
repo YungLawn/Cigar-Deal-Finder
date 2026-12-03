@@ -48,8 +48,9 @@ const statsCache = new WeakMap<DatabaseSync, { key: string; stats: EndStats }>()
 
 /** Recomputed only when deals were added or touched (or the day changes); most page loads reuse it. */
 export function loadEndStats(db: DatabaseSync, now: Date = new Date(), tz: string = appTimeZone()): EndStats {
-  const v = db.prepare("SELECT COUNT(*) AS n, MAX(id) AS id, MAX(last_seen_at) AS seen, MAX(expires_at) AS ex FROM deals").get() as { n: number; id: number | null; seen: string | null; ex: string | null };
-  const key = `${tz}|${localDate(now, tz)}|${v.n}|${v.id}|${v.seen}|${v.ex}`;
+  const v = db.prepare("SELECT COUNT(*) AS n, MAX(id) AS id, MAX(last_seen_at) AS seen, COUNT(expires_at) AS nx, TOTAL(julianday(expires_at)) AS sx FROM deals").get() as { n: number; id: number | null; seen: string | null; nx: number; sx: number };
+  // nx/sx change when an end date is added or edited on an existing deal, which touches none of the other columns.
+  const key = `${tz}|${localDate(now, tz)}|${v.n}|${v.id}|${v.seen}|${v.nx}|${v.sx}`;
   const hit = statsCache.get(db);
   if (hit?.key === key) return hit.stats;
   const stats = computeEndStats(db, now, tz);

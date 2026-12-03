@@ -32,6 +32,9 @@ test("end-length statistics are reused until the deals change", () => {
   assert.equal(loadEndStats(db, now), first, "same object while nothing changed");
   upsertDeals(db, 1, "Shop", [{ title: "Padron 1964 Torpedo", brand: "Padron", kind: "cigar", salePriceCents: 1500, unitPriceCents: 1500, expiresAt: "2026-12-03" }], now);
   assert.notEqual(loadEndStats(db, now), first, "recomputed after a new deal");
+  const second = loadEndStats(db, now);
+  db.prepare("UPDATE deals SET expires_at = '2026-12-02'").run();
+  assert.notEqual(loadEndStats(db, now), second, "recomputed after an end date is edited on an existing deal");
 });
 
 test("housekeeping removes old banner memory and expired sessions", () => {
