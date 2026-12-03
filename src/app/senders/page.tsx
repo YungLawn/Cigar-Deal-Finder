@@ -5,16 +5,17 @@ import { estimateAccuracy, loadEndStats } from "@/deals/estimate";
 import { referenceStats } from "@/reference/store";
 import { recentUsage, tokensToday } from "@/ingest/usage";
 import { dailyTokenBudget } from "@/lib/config";
+import { warningRecipients } from "@/ops/health";
 import { formatStamp } from "@/lib/dates";
 import {
-  approveSenderAction, blockSenderAction, checkNowAction, recheckLinksAction, rereadSkippedAction, retryMessageAction, unblockSenderAction,
+  approveSenderAction, blockSenderAction, checkNowAction, recheckLinksAction, rereadSkippedAction, retryMessageAction, sendTestAlertAction, setAlertToAction, unblockSenderAction,
 } from "../actions";
 
 interface SenderRow { domain: string; retailer: string | null; status: string }
 
-export default async function Senders({ searchParams }: { searchParams: Promise<{ msg?: string }> }) {
+export default async function Senders({ searchParams }: { searchParams: Promise<{ msg?: string; warn?: string }> }) {
   await requireAdmin();
-  const { msg } = await searchParams;
+  const { msg, warn } = await searchParams;
   const db = getDb();
 
   const senders = db.prepare("SELECT domain, retailer, status FROM senders ORDER BY domain").all() as unknown as SenderRow[];
@@ -29,6 +30,8 @@ export default async function Senders({ searchParams }: { searchParams: Promise<
     .prepare("SELECT id, from_addr, subject, detail FROM messages WHERE status = 'failed' ORDER BY id DESC LIMIT 20")
     .all() as unknown as { id: number; from_addr: string; subject: string; detail: string | null }[];
   const lastPoll = getState(db, "last_poll_at");
+  const warnTo = warningRecipients(db);
+  const savedWarnTo = getState(db, "alert_to") ?? "";
   const learned = loadEndStats(db);
   const accuracy = estimateAccuracy(db);
   const ref = referenceStats(db);
@@ -175,6 +178,31 @@ export default async function Senders({ searchParams }: { searchParams: Promise<
           <p className="muted" style={{ marginTop: 8 }}>
             Each new link is opened once, by the app, and the page's title and product data are compared with the deal. Stores that block automated visits show as “couldn't be confirmed”, not as wrong. Turn this off with LINK_CHECK=off.
           </p>
+        </div>
+      </section>
+
+      <section id="warnings">
+        <h2>Warning emails</h2>
+        <div className="panel">
+          <p>Sent when the inbox can&apos;t be read for a day, or its deals can&apos;t be read for 6 hours (for example, the Anthropic credit ran out).</p>
+          <p className="muted">
+            Going to: <strong>{warnTo.to.length ? warnTo.to.join(", ") : "nobody"}</strong>{" "}
+            ({warnTo.source === "app" ? "saved here" : warnTo.source === "settings file" ? "from the server's ALERT_TO setting" : "the admin accounts' emails"})
+          </p>
+          <form action={setAlertToAction} className="stack narrow-form">
+            <label>Send warnings to (separate several addresses with commas)
+              <input name="alert_to" defaultValue={savedWarnTo} placeholder={warnTo.source === "app" ? "" : warnTo.to.join(", ")} autoCapitalize="none" spellCheck={false} maxLength={2000} />
+            </label>
+            <p className="muted small">Leave empty to fall back to the server&apos;s ALERT_TO setting, or the admin accounts&apos; emails. Use an inbox you read, not the one the app reads.</p>
+            <div className="row">
+              <button className="primary">Save</button>
+            </div>
+          </form>
+          <form action={sendTestAlertAction} style={{ marginTop: 8 }}>
+            <button className="linklike">Send a test email</button>
+            <span className="muted"> (to the addresses above)</span>
+          </form>
+          {warn && <p className="notice">{warn}</p>}
         </div>
       </section>
 

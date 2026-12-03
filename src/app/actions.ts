@@ -15,6 +15,9 @@ import { addWatch, deleteWatch, markAllRead, setWatchActive } from "@/alerts/eng
 import { approveSender, blockSender, removeSender } from "@/mail/senders";
 import { rereadSkipped, retryMessage } from "@/ingest/process";
 import { describePoll, runLivePoll } from "@/ingest/live";
+import { createSmtpSender } from "@/alerts/email";
+import { emailAdmins, inboxHealth, setWarningRecipients, testAlertText } from "@/ops/health";
+import { APP_NAME } from "@/lib/brand";
 
 const text = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
 
@@ -106,6 +109,31 @@ export async function rereadSkippedAction() {
   await requireAdmin();
   const n = rereadSkipped(getDb());
   redirect(`/senders?msg=${encodeURIComponent(`${n} skipped email${n === 1 ? "" : "s"} queued. Press "Check inbox now" to read them again.`)}`);
+}
+
+export async function setAlertToAction(form: FormData) {
+  await requireAdmin();
+  let msg: string;
+  try {
+    const list = setWarningRecipients(getDb(), String(form.get("alert_to") ?? "").slice(0, 2000));
+    msg = list.length ? `Warning emails will go to ${list.join(", ")}.` : "Cleared: warning emails go to the server's ALERT_TO setting, or the admin accounts.";
+  } catch (e) {
+    msg = e instanceof Error ? e.message : "Could not save";
+  }
+  revalidatePath("/senders");
+  redirect(`/senders?warn=${encodeURIComponent(msg)}#warnings`);
+}
+
+export async function sendTestAlertAction() {
+  await requireAdmin();
+  const send = createSmtpSender();
+  let msg: string;
+  if (!send) msg = "Emails are off on this server (the mail login isn't set, or ALERT_EMAILS=off).";
+  else {
+    const r = await emailAdmins(getDb(), send, `[Test] ${APP_NAME}: inbox not checked for a day`, testAlertText(inboxHealth(getDb())));
+    msg = [r.to.length ? `Test email sent to ${r.to.join(", ")}. Check that inbox and its spam folder.` : "", r.errors.length ? `Failed: ${r.errors.join("; ")}` : "", !r.to.length && !r.errors.length ? "Nobody to email." : ""].filter(Boolean).join(" ");
+  }
+  redirect(`/senders?warn=${encodeURIComponent(msg)}#warnings`);
 }
 
 export async function checkNowAction() {

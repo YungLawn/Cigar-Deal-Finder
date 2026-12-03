@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.12.0 — Warning emails set in the app (2026-12-03)
+- **Senders page: "Warning emails"** (admins only). Shows where the warnings (inbox not read for a day, deals not being read) are going and why, lets an admin type the addresses (several separated by commas), and has a **"Send a test email"** button. Saved addresses take priority over `ALERT_TO` in `.env.local`; clearing the box falls back to `ALERT_TO`, then to the admin accounts' emails. Anything that isn't an email address is refused with a message, and at most 10 addresses are kept.
+- `npm run alert:test` uses the same addresses and says where they came from.
+- 186 tests.
+
 ## 1.11.1 — Choose where warnings go (2026-12-03)
 - **`ALERT_TO` setting.** The app's warning emails (inbox not read for a day, deals not being read) go to the addresses in `ALERT_TO` in `.env.local` (one, or several separated by commas). When it isn't set they go to every admin account's email, as before. This lets the admin account keep using the promo inbox while warnings reach an inbox someone reads. Entries that aren't email addresses are ignored. Watch alerts (new deals) still go to each person's account email.
 - `npm run alert:test` uses the same addresses.

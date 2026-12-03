@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { getState, setState } from "../db";
 import type { SendFn } from "../alerts/email";
 import { APP_NAME } from "../lib/brand";
-import { alertRecipients } from "../lib/config";
+import { alertRecipients, parseEmailList } from "../lib/config";
 
 export const STALE_HOURS = 24;
 const HOUR = 3_600_000;
@@ -66,8 +66,45 @@ export function inboxAlertText(h: Health, lastError: string | null): string {
   ].filter((l, i, a) => l || (i > 0 && a[i - 1])).join("\n");
 }
 
+export type RecipientSource = "app" | "settings file" | "admin accounts";
+
+const MAX_RECIPIENTS = 10;
+
 /**
- * Sends a warning to the addresses in ALERT_TO, or to every admin account's email when it isn't set.
+ * Where warning emails go: the addresses an admin saved in the app (Senders page), else ALERT_TO in
+ * .env.local, else every admin account's email.
+ */
+export function warningRecipients(db: DatabaseSync, env: Record<string, string | undefined> = process.env): { to: string[]; source: RecipientSource } {
+  const saved = parseEmailList(getState(db, "alert_to") ?? "").valid;
+  if (saved.length) return { to: saved, source: "app" };
+  const fromEnv = alertRecipients(env);
+  if (fromEnv) return { to: fromEnv, source: "settings file" };
+  return { to: (db.prepare("SELECT email FROM users WHERE is_admin = 1").all() as unknown as { email: string }[]).map((a) => a.email), source: "admin accounts" };
+}
+
+/** Saves the warning addresses typed on the Senders page. Empty clears them (back to ALERT_TO or the admin accounts). */
+export function setWarningRecipients(db: DatabaseSync, text: string): string[] {
+  const { valid, invalid } = parseEmailList(text);
+  if (invalid.length) throw new Error(`Not an email address: ${invalid.slice(0, 3).join(", ")}`);
+  if (valid.length > MAX_RECIPIENTS) throw new Error(`At most ${MAX_RECIPIENTS} addresses.`);
+  if (valid.length === 0) db.prepare("DELETE FROM state WHERE key = 'alert_to'").run();
+  else setState(db, "alert_to", valid.join(", "));
+  return valid;
+}
+
+/** The body of a test warning: says plainly that nothing is wrong, then shows the real message. */
+export function testAlertText(h: Health): string {
+  return [
+    "This is a TEST of the alert you'd get if the inbox couldn't be read for a day. Nothing is wrong.",
+    "",
+    "The real message would read:",
+    "",
+    inboxAlertText({ ok: false, lastOk: h.lastOk, hoursSince: 25 }, "(the error would appear here)"),
+  ].join("\n");
+}
+
+/**
+ * Sends a warning to the warning addresses (see warningRecipients).
  * Returns how many went out and to whom; failures are skipped (the banner still shows the problem).
  */
 export async function emailAdmins(
@@ -77,7 +114,7 @@ export async function emailAdmins(
   text: string,
   env: Record<string, string | undefined> = process.env,
 ): Promise<{ sent: number; to: string[]; errors: string[] }> {
-  const recipients = alertRecipients(env) ?? (db.prepare("SELECT email FROM users WHERE is_admin = 1").all() as unknown as { email: string }[]).map((a) => a.email);
+  const recipients = warningRecipients(db, env).to;
   const out = { sent: 0, to: [] as string[], errors: [] as string[] };
   for (const to of recipients) {
     try {

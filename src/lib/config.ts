@@ -30,8 +30,15 @@ export function cookieSecure(env: Record<string, string | undefined> = process.e
  * don't look like email addresses are ignored.
  */
 export function alertRecipients(env: Record<string, string | undefined> = process.env): string[] | null {
-  const list = (env.ALERT_TO ?? "").split(",").map((s) => s.trim().toLowerCase()).filter((s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s));
-  return list.length ? [...new Set(list)] : null;
+  const { valid } = parseEmailList(env.ALERT_TO ?? "");
+  return valid.length ? valid : null;
+}
+
+/** Splits "a@x.com, b@y.org" (commas, semicolons, spaces or new lines) into lower-cased addresses, without repeats. */
+export function parseEmailList(text: string): { valid: string[]; invalid: string[] } {
+  const parts = text.split(/[,;\s]+/).map((s) => s.trim().toLowerCase()).filter(Boolean);
+  const valid = [...new Set(parts.filter((s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s) && s.length <= 200))];
+  return { valid, invalid: parts.filter((s) => !valid.includes(s)) };
 }
 
 /** DAILY_TOKEN_BUDGET: the most model tokens (input + output) to spend per day, or null for no limit. */

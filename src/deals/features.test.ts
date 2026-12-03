@@ -14,7 +14,7 @@ import { flagDeal, listOpenFlags, resolveFlagsForDeal, openFlagCount } from "./f
 import { sendAlertDigests } from "../alerts/email";
 import { addWatch, createAlerts } from "../alerts/engine";
 import { backupDatabase, snapshotDatabase } from "../ops/backup";
-import { alertIfModelHalted, alertIfUnhealthy, emailAdmins, inboxHealth, MODEL_HALT_HOURS } from "../ops/health";
+import { alertIfModelHalted, alertIfUnhealthy, emailAdmins, inboxHealth, MODEL_HALT_HOURS, setWarningRecipients, warningRecipients } from "../ops/health";
 import { acceptTerms, createUser, listUsers, removeUser, resetPasswordById, setEmailMode, changePassword, login } from "../auth/service";
 import { allowRequest, rateLimitPerMinute, resetRateLimits } from "../lib/ratelimit";
 import { startSession, userForToken } from "../auth/service";
@@ -408,6 +408,19 @@ test("health: fresh installs get a day of grace, a stale inbox emails admins onc
   assert.equal(inboxHealth(db, day(4)).ok, true);
   assert.equal(await alertIfUnhealthy(db, send, { now: day(4) }), false);
   assert.equal(await alertIfUnhealthy(db, null, { now: day(9) }), false, "no sender: banner only");
+});
+
+test("warning addresses: saved in the app, else ALERT_TO, else the admin accounts", () => {
+  const db = setup();
+  assert.deepEqual(warningRecipients(db, {}), { to: ["a@x.com"], source: "admin accounts" });
+  assert.deepEqual(warningRecipients(db, { ALERT_TO: "me@home.example" }), { to: ["me@home.example"], source: "settings file" });
+  assert.deepEqual(setWarningRecipients(db, " Me@Home.example; other@x.org\nme@home.example "), ["me@home.example", "other@x.org"]);
+  assert.deepEqual(warningRecipients(db, { ALERT_TO: "file@x.com" }), { to: ["me@home.example", "other@x.org"], source: "app" }, "the app's setting wins");
+  assert.throws(() => setWarningRecipients(db, "ok@x.com, not-an-address"), /Not an email address: not-an-address/);
+  assert.equal(warningRecipients(db, {}).source, "app", "a rejected save changes nothing");
+  assert.throws(() => setWarningRecipients(db, Array.from({ length: 11 }, (_, i) => `p${i}@x.com`).join(",")), /At most 10/);
+  assert.deepEqual(setWarningRecipients(db, "   "), []);
+  assert.deepEqual(warningRecipients(db, { ALERT_TO: "file@x.com" }), { to: ["file@x.com"], source: "settings file" }, "cleared: back to the file");
 });
 
 test("user admin: list, add, reset, remove with guards", async () => {
