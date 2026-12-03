@@ -31,8 +31,8 @@ export function dailyTokenBudget(env: Record<string, string | undefined> = proce
 }
 
 /**
- * The visitor's address, read from the header named by CLIENT_IP_HEADER (for example cf-connecting-ip behind
- * a Cloudflare Tunnel, or x-forwarded-for behind one reverse proxy). Unset means the app is not behind a proxy
+ * The visitor's address, read from the header named by CLIENT_IP_HEADER (for example x-forwarded-for
+ * behind one reverse proxy). Unset means the app is not behind a proxy
  * it trusts, so no address is used: a client-supplied header would be trivial to fake.
  */
 export function clientIp(get: (name: string) => string | null, env: Record<string, string | undefined> = process.env): string | null {
