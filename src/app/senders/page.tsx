@@ -64,8 +64,8 @@ export default async function Senders({ searchParams }: { searchParams: Promise<
           </div>
           <form action={checkNowAction}><button className="primary">Check inbox now</button></form>
         </div>
-        <form action={rereadSkippedAction}>
-          <button className="linklike">Re-read emails that were skipped</button>
+        <form action={rereadSkippedAction} style={{ marginTop: 10 }}>
+          <button className="secondary">Re-read emails that were skipped</button>
           <span className="muted"> (use after an update that improves reading, e.g. images)</span>
         </form>
         {msg && <p className="notice">{msg}</p>}
@@ -91,7 +91,7 @@ export default async function Senders({ searchParams }: { searchParams: Promise<
               </form>
               <form action={blockSenderAction}>
                 <input type="hidden" name="domain" value={suggested} />
-                <button className="linklike danger">Block {suggested}</button>
+                <button className="secondary danger">Block {suggested}</button>
               </form>
             </div>
           );
@@ -110,7 +110,7 @@ export default async function Senders({ searchParams }: { searchParams: Promise<
             </div>
             <form action={unblockSenderAction}>
               <input type="hidden" name="domain" value={s.domain} />
-              <button className="linklike">Remove</button>
+              <button className="secondary">Remove</button>
             </form>
           </div>
         ))}
@@ -174,7 +174,7 @@ export default async function Senders({ searchParams }: { searchParams: Promise<
               </tbody>
             </table>
           )}
-          <form action={recheckLinksAction} style={{ marginTop: 8 }}><button>Re-check links now</button></form>
+          <form action={recheckLinksAction} style={{ marginTop: 8 }}><button className="secondary">Re-check links now</button></form>
           <p className="muted" style={{ marginTop: 8 }}>
             Each new link is opened once, by the app, and the page's title and product data are compared with the deal. Stores that block automated visits show as “couldn't be confirmed”, not as wrong. Turn this off with LINK_CHECK=off.
           </p>
@@ -199,7 +199,7 @@ export default async function Senders({ searchParams }: { searchParams: Promise<
             </div>
           </form>
           <form action={sendTestAlertAction} style={{ marginTop: 8 }}>
-            <button className="linklike">Send a test email</button>
+            <button className="secondary">Send a test email</button>
             <span className="muted"> (to the addresses above)</span>
           </form>
           {warn && <p className="notice">{warn}</p>}
@@ -245,7 +245,7 @@ export default async function Senders({ searchParams }: { searchParams: Promise<
               </div>
               <form action={retryMessageAction}>
                 <input type="hidden" name="id" value={m.id} />
-                <button className="linklike">Retry</button>
+                <button className="secondary">Retry</button>
               </form>
             </div>
           ))}

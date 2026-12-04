@@ -105,8 +105,8 @@ export default async function Deals({ searchParams }: { searchParams: Promise<Pa
 
       {p.flagerror && <p className="error">{p.flagerror}</p>}
       {p.q && (
-        <p className="muted">
-          <Link href={user ? `/alerts?q=${encodeURIComponent(tokenize(p.q).join(" "))}` : "/login"}>{user ? "Alert me" : "Sign in to be alerted"} when “{p.q}” goes on sale →</Link>
+        <p>
+          <Link className="btn" href={user ? `/alerts?q=${encodeURIComponent(tokenize(p.q).join(" "))}` : "/login"}>{user ? "Alert me" : "Sign in to be alerted"} when “{p.q}” goes on sale →</Link>
         </p>
       )}
 

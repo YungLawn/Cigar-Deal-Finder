@@ -45,7 +45,7 @@ export default async function Compare({ searchParams }: { searchParams: Promise<
                     <td>{o.deal.retailer}{i === 0 && g.offers.length > 1 ? <span className="pill good">Best</span> : null}</td>
                     <td><strong>{formatPrice(o.unit)}</strong>{i > 0 ? <span className="muted"> +{formatPrice(o.unit - g.offers[0].unit)}</span> : null}</td>
                     <td className="muted">{o.deal.pack_label ?? "—"}{o.deal.promo_code ? ` · code ${o.deal.promo_code}` : ""}</td>
-                    <td>{(() => { const href = publicLink(o.deal, !!user); return href ? <a href={href} target="_blank" rel="noopener noreferrer nofollow">View ↗</a> : null; })()}</td>
+                    <td>{(() => { const href = publicLink(o.deal, !!user); return href ? <a className="btn" href={href} target="_blank" rel="noopener noreferrer nofollow">View ↗</a> : null; })()}</td>
                   </tr>
                 ))}
               </tbody>

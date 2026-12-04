@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.12.1 — Real buttons instead of underlined text (2026-12-04)
+- **Every underlined action is now a button, easy to tap on a phone** (at least 44 pixels tall on small screens): "View at …" (highlighted as the main action), "Compare prices", "Watch this", "Sign in to watch", "Alert me when … goes on sale", "Clear end date", "Mark all read", "Pause"/"Resume", "Delete", "Reset password", "Remove", the report buttons ("Mark fixed", "Dismiss", "Mark ended", "Hide deal"), "Open at …", Compare's "View", and on the Senders page "Re-read emails that were skipped", "Block …", "Retry", "Send a test email" and "Re-check links now" (which had no styling at all). Destructive ones keep their red text.
+- The "Set end date" and "Looks wrong?" toggles on deals look and tap like buttons too.
+- Links inside sentences (terms, "Back to all deals") and the menu items are unchanged.
+- 186 tests.
+
 ## 1.12.0 — Warning emails set in the app (2026-12-03)
 - **Senders page: "Warning emails"** (admins only). Shows where the warnings (inbox not read for a day, deals not being read) are going and why, lets an admin type the addresses (several separated by commas), and has a **"Send a test email"** button. Saved addresses take priority over `ALERT_TO` in `.env.local`; clearing the box falls back to `ALERT_TO`, then to the admin accounts' emails. Anything that isn't an email address is refused with a message, and at most 10 addresses are kept.
 - `npm run alert:test` uses the same addresses and says where they came from.

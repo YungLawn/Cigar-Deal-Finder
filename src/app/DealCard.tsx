@@ -69,19 +69,19 @@ export function DealCard({ d, now, stats, ctx, signedIn, watching, reported, rep
         {d.kind === "promo" && !d.promo_code && <p className="muted">No code listed in the email{href ? "; the offer may apply only through its own link" : ""}</p>}
         <PriceHistory ctx={ctx} />
         <div className="actions">
-          {href && <a href={href} target="_blank" rel="noopener noreferrer nofollow">View at {d.retailer} ↗</a>}
+          {href && <a className="btn accent" href={href} target="_blank" rel="noopener noreferrer nofollow">View at {d.retailer} ↗</a>}
           {(d.link_status === "mismatch" || d.link_status === "dead") && (
             <span className="pill warn" title={d.link_note ?? undefined}>{d.link_status === "dead" ? "Link broken" : "Link may be wrong"}</span>
           )}
-          {d.kind === "cigar" && d.product_key && <Link href={`/compare?q=${encodeURIComponent(d.product_key.replace(/\|/g, " "))}&all=1`}>Compare prices</Link>}
-          {d.kind !== "accessory" && !signedIn && <Link href="/login">Sign in to watch</Link>}
+          {d.kind === "cigar" && d.product_key && <Link href={`/compare?q=${encodeURIComponent(d.product_key.replace(/\|/g, " "))}&all=1`} className="btn">Compare prices</Link>}
+          {d.kind !== "accessory" && !signedIn && <Link href="/login" className="btn">Sign in to watch</Link>}
           {d.kind !== "accessory" && signedIn && (
             watching ? (
               <span className="muted">Watching ✓</span>
             ) : (
               <form action={watchDealAction}>
                 <input type="hidden" name="id" value={d.id} />
-                <button className="linklike">Watch this</button>
+                <button className="secondary">Watch this</button>
               </form>
             )
           )}
@@ -101,7 +101,7 @@ export function DealCard({ d, now, stats, ctx, signedIn, watching, reported, rep
               <form action={setEndDateAction}>
                 <input type="hidden" name="id" value={d.id} />
                 <input type="hidden" name="clear" value="1" />
-                <button className="linklike">Clear end date</button>
+                <button className="secondary">Clear end date</button>
               </form>
             )}
           </details>

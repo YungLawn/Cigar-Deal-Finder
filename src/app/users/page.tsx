@@ -49,12 +49,12 @@ export default async function Users({ searchParams }: { searchParams: Promise<{ 
             <div className="actions">
               <form action={resetUserAction}>
                 <input type="hidden" name="id" value={u.id} />
-                <button className="linklike">Reset password</button>
+                <button className="secondary">Reset password</button>
               </form>
               {u.id !== me.id && (
                 <form action={removeUserAction}>
                   <input type="hidden" name="id" value={u.id} />
-                  <button className="linklike danger">Remove</button>
+                  <button className="secondary danger">Remove</button>
                 </form>
               )}
             </div>

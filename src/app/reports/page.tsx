@@ -25,7 +25,7 @@ export default async function Reports() {
             <p><strong>{FLAG_REASONS[f.reason] ?? f.reason}</strong>{f.note ? `: “${f.note}”` : ""}</p>
             <p className="muted">Reported by {f.reporter ?? "a removed user"} on {f.created_at.slice(0, 10)}{f.reports > 1 ? ` · ${f.reports} reports in all` : ""}</p>
             <p className="actions">
-              {f.deal.url && <a href={f.deal.url} target="_blank" rel="noopener noreferrer nofollow">Open at {f.deal.retailer} ↗</a>}
+              {f.deal.url && <a className="btn" href={f.deal.url} target="_blank" rel="noopener noreferrer nofollow">Open at {f.deal.retailer} ↗</a>}
             </p>
           </div>
           <div className="stack">
@@ -33,7 +33,7 @@ export default async function Reports() {
               <form key={r} action={resolveFlagAction}>
                 <input type="hidden" name="deal" value={f.deal.id} />
                 <input type="hidden" name="resolution" value={r} />
-                <button className={r === "hidden" ? "linklike danger" : "linklike"}>{r === "fixed" ? "Mark fixed" : r === "dismissed" ? "Dismiss" : r === "ended" ? "Mark ended" : "Hide deal"}</button>
+                <button className={r === "hidden" ? "secondary danger" : "secondary"}>{r === "fixed" ? "Mark fixed" : r === "dismissed" ? "Dismiss" : r === "ended" ? "Mark ended" : "Hide deal"}</button>
               </form>
             ))}
           </div>

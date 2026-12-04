@@ -82,6 +82,14 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
 button { font-family: inherit; font-size: 1rem; cursor: pointer; }
 button.primary { padding: 9px 18px; border: 0; border-radius: 8px; background: var(--accent); color: var(--accent-text); font-weight: 600; }
 button.linklike { background: none; border: 0; padding: 2px 0; color: var(--accent); text-decoration: underline; font-size: 0.95rem; }
+/* Secondary actions: real buttons, easy to tap. a.btn makes a link look the same. */
+button.secondary, a.btn, details.flag > summary {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 38px; padding: 7px 14px;
+  border: 1px solid var(--border); border-radius: 8px; background: var(--tint); color: var(--text);
+  font-family: inherit; font-size: 0.92rem; font-weight: 600; line-height: 1.2; text-decoration: none; cursor: pointer;
+}
+button.secondary:hover, a.btn:hover, details.flag > summary:hover { border-color: var(--accent); }
+a.btn.accent { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 button.danger { color: var(--danger); }
 
 .filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
@@ -99,7 +107,7 @@ button.danger { color: var(--danger); }
 .deal { display: flex; justify-content: space-between; gap: 16px; padding: 14px 16px; margin-bottom: 10px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
 .deal.unread { border-left: 4px solid var(--accent); }
 .deal.slim { align-items: center; padding: 10px 16px; }
-.deal .actions, .actions { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; margin-top: 6px; }
+.deal .actions, .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
 .actions form { margin: 0; }
 .price { display: flex; flex-direction: column; align-items: flex-end; text-align: right; gap: 1px; min-width: 110px; }
 .price strong { font-size: 1.3rem; }
@@ -133,8 +141,12 @@ table.mini th { color: var(--muted); font-weight: 600; }
 /* The panel's generic label rule would otherwise stack the radio button away from its text. */
 .panel label.radio { display: flex; align-items: flex-start; gap: 10px; color: var(--text); font-size: 1rem; }
 .panel > h3 { margin: 20px 0 8px; }
-details.flag { margin-top: 6px; }
-details.flag summary { cursor: pointer; color: var(--muted); font-size: 0.85rem; width: fit-content; }
+details.flag { margin-top: 8px; }
+details.flag > summary { list-style: none; width: fit-content; color: var(--muted); }
+details.flag > summary::-webkit-details-marker { display: none; }
+details.flag > summary::before { content: "▸"; }
+details.flag[open] > summary::before { content: "▾"; }
+details.flag[open] > summary { margin-bottom: 6px; }
 .compare tr.best td { background: var(--tint); }
 .compare table.mini td:last-child, .compare table.mini th:last-child { text-align: right; padding-right: 0; }
 .table-scroll { overflow-x: auto; }
@@ -152,7 +164,8 @@ details.flag summary { cursor: pointer; color: var(--muted); font-size: 0.85rem;
   input:not([type=checkbox]):not([type=radio]), select, button.primary { min-height: 44px; }
   input[type=checkbox], input[type=radio] { width: 22px; height: 22px; flex: none; }
   .filters .check { padding: 6px 0; }
-  button.linklike, .actions a { padding: 8px 0; }
+  button.linklike { padding: 8px 0; }
+  button.secondary, a.btn, details.flag > summary { min-height: 44px; padding: 10px 16px; }
   .row { align-items: stretch; }
   .row > label, .row input:not([type=checkbox]), .row select { width: 100%; }
   .row > label.check { width: auto; }

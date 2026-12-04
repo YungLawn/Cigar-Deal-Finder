@@ -35,7 +35,7 @@ export default async function Alerts({ searchParams }: { searchParams: Promise<{
       <section>
         <div className="between">
           <h2>Alerts {unread > 0 && <span className="badge">{unread} new</span>}</h2>
-          {unread > 0 && <form action={markReadAction}><button className="linklike">Mark all read</button></form>}
+          {unread > 0 && <form action={markReadAction}><button className="secondary">Mark all read</button></form>}
         </div>
         {alerts.length === 0 && <div className="empty"><Logo size={56} /><p className="muted">Nothing yet. Alerts appear here (and by email) when a matching deal arrives.</p></div>}
         {alerts.map((a) => (
@@ -43,7 +43,7 @@ export default async function Alerts({ searchParams }: { searchParams: Promise<{
             <div>
               <h3>{a.deal.title}</h3>
               <p className="muted">Watch “{a.watch_label}” · {a.deal.retailer} · {a.created_at.slice(0, 10)}</p>
-              {publicLink(a.deal, true) && <p className="actions"><a href={publicLink(a.deal, true) ?? undefined} target="_blank" rel="noopener noreferrer nofollow">View at {a.deal.retailer} ↗</a></p>}
+              {publicLink(a.deal, true) && <p className="actions"><a className="btn accent" href={publicLink(a.deal, true) ?? undefined} target="_blank" rel="noopener noreferrer nofollow">View at {a.deal.retailer} ↗</a></p>}
               {a.deal.promo_code && <p>Code <code>{a.deal.promo_code}</code></p>}
               {(() => { const e = describeEnd(a.deal, new Date(), undefined, undefined, estimateEnd(a.deal, stats)); return <p className={`ends ${e.tone}`}><strong>{e.label}</strong><span className="muted"> · {e.detail}</span></p>; })()}
             </div>
@@ -77,11 +77,11 @@ export default async function Alerts({ searchParams }: { searchParams: Promise<{
               <form action={toggleWatchAction}>
                 <input type="hidden" name="id" value={w.id} />
                 <input type="hidden" name="active" value={w.active ? "0" : "1"} />
-                <button className="linklike">{w.active ? "Pause" : "Resume"}</button>
+                <button className="secondary">{w.active ? "Pause" : "Resume"}</button>
               </form>
               <form action={deleteWatchAction}>
                 <input type="hidden" name="id" value={w.id} />
-                <button className="linklike danger">Delete</button>
+                <button className="secondary danger">Delete</button>
               </form>
             </div>
           </div>
