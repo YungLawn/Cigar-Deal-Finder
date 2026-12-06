@@ -48,6 +48,29 @@ function codeOf(r: Row): string | null {
   return `${r.retailer.toLowerCase()}|${code}|${r.sale_price_cents ?? ""}|${r.discount_pct ?? ""}`;
 }
 
+/**
+ * Shops that block the link checker can't be matched by page, but their emails state when a sale ends:
+ * the same shop, the same stated last day and matching titles are the same sale.
+ */
+function endOf(r: Row): string | null {
+  return r.expires_at ? `${r.retailer.toLowerCase()}|${r.expires_at}` : null;
+}
+
+/**
+ * Titles of one sale: similar titles, or one title's distinctive words all within the other's when
+ * both give the same discount ("Nub cigars" and "Short Smokes Nub 56% OFF"). Two different prices
+ * mean two different products.
+ */
+function sameSaleTitles(a: Row, b: Row): boolean {
+  if (a.sale_price_cents !== null && b.sale_price_cents !== null && a.sale_price_cents !== b.sale_price_cents) return false;
+  if (a.discount_pct !== null && b.discount_pct !== null && a.discount_pct !== b.discount_pct) return false;
+  if (similarTitles(a.title, b.title)) return true;
+  if (a.discount_pct === null || a.discount_pct !== b.discount_pct) return false;
+  const [x, y] = [coreTokens(a.title), coreTokens(b.title)];
+  const [small, big] = x.size <= y.size ? [x, y] : [y, x];
+  return small.size > 0 && [...small].every((t) => big.has(t));
+}
+
 /** Most of the shorter title's distinctive words appear in the longer one. */
 function similarTitles(a: string, b: string): boolean {
   const x = coreTokens(a);
@@ -87,7 +110,10 @@ export function mergeSamePageDeals(db: DatabaseSync, now: Date = new Date()): nu
 
   const gone = new Set<number>();
   let merged = 0;
-  const pass = (keyOf: (r: Row) => string | null, alike: (a: Row, b: Row) => boolean) => {
+  /** By default the newer row is kept; a pass can pick the better row instead (the one with a price, or the more specific title). */
+  type Keep = (a: Row, b: Row) => "a" | "b";
+  const newer: Keep = () => "b";
+  const pass = (keyOf: (r: Row) => string | null, alike: (a: Row, b: Row) => boolean, keepOf: Keep = newer) => {
     const groups = new Map<string, Row[]>();
     for (const r of rows) {
       if (gone.has(r.id)) continue;
@@ -105,28 +131,35 @@ export function mergeSamePageDeals(db: DatabaseSync, now: Date = new Date()): nu
           return Date.parse(b.first_seen_at) - Date.parse(a.last_seen_at) <= MAX_GAP_DAYS * DAY;
         });
         if (j < 0) continue;
-        const a = alive[j];
+        const [keep, lose] = keepOf(alive[j], b) === "a" ? [alive[j], b] : [b, alive[j]];
         // An end date an admin set wins; otherwise the newer email's stated date, else the older one's.
-        const [expires, setAt] = b.end_set_at ? [b.expires_at, b.end_set_at] : a.end_set_at ? [a.expires_at, a.end_set_at] : [b.expires_at ?? a.expires_at, null];
+        const [expires, setAt] = b.end_set_at ? [b.expires_at, b.end_set_at] : alive[j].end_set_at ? [alive[j].expires_at, alive[j].end_set_at] : [b.expires_at ?? alive[j].expires_at, null];
+        const first = keep.first_seen_at < lose.first_seen_at ? keep.first_seen_at : lose.first_seen_at;
         tx(db, () => {
-          update.run(a.first_seen_at < b.first_seen_at ? a.first_seen_at : b.first_seen_at, a.last_seen_at, a.mail_count, expires, setAt, a.id, b.id);
-          moveAlerts.run(b.id, a.id);
-          moveFlags.run(b.id, a.id);
-          drop.run(a.id);
+          update.run(first, lose.last_seen_at, lose.mail_count, expires, setAt, lose.id, keep.id);
+          moveAlerts.run(keep.id, lose.id);
+          moveFlags.run(keep.id, lose.id);
+          drop.run(lose.id);
         });
-        b.first_seen_at = a.first_seen_at < b.first_seen_at ? a.first_seen_at : b.first_seen_at;
-        b.mail_count += a.mail_count;
-        if (a.last_seen_at > b.last_seen_at) b.last_seen_at = a.last_seen_at;
-        b.expires_at = expires;
-        b.end_set_at = setAt;
-        gone.add(a.id);
-        alive.splice(j, 1);
-        i--;
+        keep.first_seen_at = first;
+        keep.mail_count += lose.mail_count;
+        if (lose.last_seen_at > keep.last_seen_at) keep.last_seen_at = lose.last_seen_at;
+        keep.expires_at = expires;
+        keep.end_set_at = setAt;
+        gone.add(lose.id);
+        alive.splice(alive.indexOf(lose), 1);
+        // Look at the kept row again: it may match another earlier row too.
+        i = alive.indexOf(keep) - 1;
         merged++;
       }
     }
   };
   pass(pageOf, (a, b) => similarTitles(a.title, b.title));
   pass(codeOf, () => true);
+  pass(endOf, sameSaleTitles, (a, b) => {
+    // Keep the copy with a price; between two, the more specific title; otherwise the newer one.
+    if ((a.sale_price_cents !== null) !== (b.sale_price_cents !== null)) return a.sale_price_cents !== null ? "a" : "b";
+    return coreTokens(a.title).size > coreTokens(b.title).size ? "a" : "b";
+  });
   return merged;
 }

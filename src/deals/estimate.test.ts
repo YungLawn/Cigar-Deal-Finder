@@ -53,7 +53,8 @@ test("estimate: first day + typical run, never earlier than the last day it was 
   assert.equal(estimateEnd(d("2026-11-30", "2026-11-30"), stats, TZ)?.date, "2026-12-04");
   assert.equal(estimateEnd(d("2026-11-20", "2026-11-29"), stats, TZ)?.date, "2026-11-29", "still advertised after the typical run");
   assert.equal(estimateEnd(d("2026-11-30", "2026-11-30", "2026-12-02"), stats, TZ), null, "a stated end date always wins");
-  assert.equal(estimateEnd({ ...d("2026-11-30", "2026-11-30"), retailer: "Z" }, stats, TZ)?.stats?.scope, "all", "unknown retailer uses the overall figure");
+  assert.equal(estimateEnd({ ...d("2026-11-30", "2026-11-30"), retailer: "Z" }, stats, TZ), null, "a shop with no history of its own gets no estimate, not other shops' average");
+  assert.equal(estimateEnd({ ...d("2026-11-30", "2026-11-30"), retailer: "Z", title: "Flash sale" }, stats, TZ)?.cue, "Flash sale", "its own email's wording still counts");
   assert.equal(estimateEnd(d("2026-11-30", "2026-11-30"), loadEndStats(openMemoryDb(), NOW, TZ), TZ), null, "no history, no estimate");
 });
 

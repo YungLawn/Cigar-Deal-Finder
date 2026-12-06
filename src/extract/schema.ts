@@ -1,4 +1,4 @@
-import { isSubscription } from "./subscription";
+import { isSignupOffer, isSubscription, perCigarPriceReliable } from "./subscription";
 export type DealKind = "cigar" | "sampler" | "accessory" | "promo" | "other";
 const KINDS: DealKind[] = ["cigar", "sampler", "accessory", "promo", "other"];
 
@@ -130,7 +130,17 @@ export function validateDeals(raw: unknown, ctx: ValidationContext): { deals: Ex
       continue;
     }
 
-    const packSize = int(o.pack_size, 1, 500);
+    // Welcome, first-order, subscriber and military offers are the inbox's own sign-up perks, not deals.
+    if (isSignupOffer(title, clean(o.conditions, 200), salePriceCents !== undefined)) {
+      problems.push(`Dropped deal #${i + 1}: a sign-up or standing offer, not a deal ("${title.slice(0, 60)}").`);
+      continue;
+    }
+
+    const kindGiven = KINDS.includes(o.kind as DealKind) ? (o.kind as DealKind) : "other";
+    // A pack size that can't give a real price per cigar (a box of unknown size, a "starting at" price)
+    // is dropped, so no misleading "each" price is shown or used for sorting and Compare.
+    const packSizeGiven = int(o.pack_size, 1, 500);
+    const packSize = perCigarPriceReliable({ title, kind: kindGiven, packLabel: clean(o.pack_label, 40), packSize: packSizeGiven, conditions: clean(o.conditions, 200), brand: clean(o.brand, 60) }) ? packSizeGiven : undefined;
     const original = money(o.original_price, 0.5, 100_000);
     const originalPriceCents =
       salePriceCents !== undefined && original !== undefined && original > salePriceCents && original <= salePriceCents * 20 ? original : undefined;
@@ -149,7 +159,7 @@ export function validateDeals(raw: unknown, ctx: ValidationContext): { deals: Ex
     const linkIndex = int(o.link_index, 1, ctx.links.length);
     const imageIndex = int(o.image_index, 1, ctx.imageCount ?? 0);
     const code = clean(o.promo_code, 30);
-    const kind = KINDS.includes(o.kind as DealKind) ? (o.kind as DealKind) : "other";
+    const kind = kindGiven;
 
     deals.push({
       title,

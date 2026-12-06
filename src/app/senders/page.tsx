@@ -132,9 +132,9 @@ export default async function Senders({ searchParams }: { searchParams: Promise<
               </tbody>
             </table>
           )}
-          <p style={{ marginTop: 12 }}><strong>How accurate the estimates have been.</strong> Each deal whose end date is known (stated in the email, or set from the shop&apos;s page) is estimated from that retailer&apos;s other known deals, as if its own date were missing, and compared with when it really ended.</p>
+          <p style={{ marginTop: 12 }}><strong>How accurate the estimates have been.</strong> Scored on the end dates set from a shop&apos;s page (&ldquo;Set end date&rdquo;): those deals had no end date in their email, which is when an estimate is shown. Each is estimated from the shop&apos;s other known deals, as if its own date were missing, and compared with when it really ended. Shops that state end dates in their emails don&apos;t need estimates, so they aren&apos;t scored.</p>
           {accuracy.length === 0 ? (
-            <p className="muted">Not enough deals with known end dates yet (a retailer needs at least 4).</p>
+            <p className="muted">Nothing to score yet: set a few end dates from a shop&apos;s page (for a shop with at least 3 other known end dates).</p>
           ) : (
             <table className="mini">
               <thead><tr><th>Retailer</th><th>Deals checked</th><th>Ended inside the window</th><th>Typical miss</th><th>Too early / too late</th></tr></thead>

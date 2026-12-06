@@ -16,6 +16,7 @@ Rules:
 - "Starting at $X" or "from $X" prices: record X as sale_price and say "starting at" in conditions. "Up to N% off": set discount_percent to N and say "up to" in conditions.
 - Quantity deals such as "Buy 4+ 5-packs at $19.99 each": sale_price is the price of one pack, pack_size is the cigars in that pack, and the minimum quantity goes in conditions.
 - Skip images that are only logos, icons, social buttons, membership or sign-up promotions.
+- Skip sign-up and standing offers: welcome or first-order codes, "new customers only" coupons, subscriber or birthday offers, and permanent programs such as a military and first-responder discount.
 - Skip subscriptions: cigar clubs and anything billed or shipped on a schedule ("Matched cigar club: 4 cigars per month", "cigar of the month club", monthly boxes, memberships, auto-ship). A one-off product sold for this month only ("Sampler of the Month: December Selection") is a normal deal.
 - Do not record a price ceiling or range as a deal ("everything under $35", "deals from $5 to $35", "up to $35"). A priced deal needs a price for a specific product.
 - Record each offer once. If an email gives a headline percentage and a specific price for the same product line (for example "Working Man's Five Packs up to 82% off" and "buy 4+ 5-packs for $18.99 each"), record ONE deal that has both sale_price and discount_percent, not two.

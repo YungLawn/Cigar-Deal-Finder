@@ -265,6 +265,25 @@ test("once, subscription deals saved before the rule are removed", () => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test("once, saved sign-up offers are removed and misleading per-cigar prices cleared", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ss-rules-"));
+  const file = path.join(dir, "app.db");
+  const first = openDb(file);
+  first.prepare("INSERT INTO messages (message_id, sender_domain, from_addr, subject, received_at, auth_ok, status) VALUES ('e1','r.com','a@r.com','s','2026-12-02T23:00:00.000Z',1,'extracted')").run();
+  const ins = first.prepare("INSERT INTO deals (retailer, message_id, title, kind, pack_label, pack_size, sale_price_cents, unit_price_cents, discount_pct, search_text, dedupe_key, first_seen_at, last_seen_at) VALUES ('R', 1, ?, ?, ?, ?, ?, ?, ?, ' x ', ?, '2026-12-03T00:00:00Z', '2026-12-03T00:00:00Z')");
+  ins.run("10% off your first order", "promo", null, null, null, null, 10, "k1");
+  ins.run("Military and First Responders 10% off entire order", "promo", null, null, null, null, 10, "k2");
+  ins.run("Grande-y-Gordo Mazos", "cigar", "mazo", 1, 2350, 2350, 80, "k3");
+  ins.run("Oliva Serie V Robusto", "cigar", "5-pack", 5, 3000, 600, null, "k4");
+  first.prepare("DELETE FROM state WHERE key IN ('signup_rule', 'unit_rule')").run();
+  first.close();
+  const db = openDb(file);
+  const rows = db.prepare("SELECT title, pack_size, unit_price_cents FROM deals ORDER BY id").all() as any[];
+  assert.deepEqual(rows.map((r) => [r.title, r.pack_size, r.unit_price_cents]), [["Grande-y-Gordo Mazos", null, null], ["Oliva Serie V Robusto", 5, 600]]);
+  db.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test("an older database gains the ended_on column", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ss-ended-"));
   const file = path.join(dir, "app.db");

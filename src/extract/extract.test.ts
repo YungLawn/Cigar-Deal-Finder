@@ -1,5 +1,5 @@
 import { test } from "node:test";
-import { isSubscription } from "./subscription";
+import { isSignupOffer, isSubscription, perCigarPriceReliable } from "./subscription";
 import assert from "node:assert/strict";
 import { extractDeals } from "./index";
 import { validateDeals } from "./schema";
@@ -241,4 +241,45 @@ test("subscriptions and cigar clubs are not deals", () => {
   ] }, ctx);
   assert.deepEqual(r.deals.map((d) => d.title), ["Sammy's Sampler of the Month: December Selection 2026"]);
   assert.match(r.problems[0], /subscription or club/);
+});
+
+test("sign-up and standing offers are not deals", () => {
+  for (const [t, c] of [
+    ["10% off your first order", "First-time customers only. Codes cannot be combined."],
+    ["20% off your next order", "New welcome offer for shopping with us; one time use"],
+    ["20% off, no minimum (subscriber offer)", "No minimum; one-time use only"],
+    ["10% off store-wide welcome offer (code M2SM-VSB4-IM5W)", null],
+    ["Military and First Responders 10% off entire order", null],
+    ["Here's that 15% OFF we promised you", "new subscribers only"],
+  ] as const) assert.equal(isSignupOffer(t, c), true, t);
+  assert.equal(isSignupOffer("Padron 1964 Exclusivo 5-pack", "new customers save an extra 5%", true), false, "a priced cigar with new-customer fine print stays");
+  assert.equal(isSignupOffer("Veterans Day sale: 30% off boxes"), false, "a holiday sale is a sale");
+  assert.equal(isSignupOffer("Blitzen's Box Bash premium boxes", "Up to 73% off"), false);
+  const r = validateDeals({ deals: [
+    { title: "10% off your first order", kind: "promo", discount_percent: 10, promo_code: "WELCOME10", conditions: "First-time customers only" },
+    { title: "Military and First Responders 10% off entire order", kind: "promo", discount_percent: 10 },
+    { title: "Blitzen's Box Bash premium boxes", kind: "cigar", sale_price: 35, discount_percent: 73 },
+  ] }, { links: [], emailDate: new Date("2026-12-03T12:00:00Z") });
+  assert.deepEqual(r.deals.map((d) => d.title), ["Blitzen's Box Bash premium boxes"]);
+  assert.equal(r.problems.filter((p) => /sign-up or standing offer/.test(p)).length, 2);
+});
+
+test("a price per cigar only when the pack size really says how many cigars the price buys", () => {
+  const ok = (o: Parameters<typeof perCigarPriceReliable>[0]) => perCigarPriceReliable(o);
+  assert.equal(ok({ title: "Oliva Serie V Robusto", kind: "cigar", packLabel: "box of 24", packSize: 24, brand: "Oliva" }), true);
+  assert.equal(ok({ title: "Jas Sum Kral", kind: "cigar", packLabel: "each", packSize: 1, conditions: "starting at" }), true, "starting at $2.95 each is still per stick");
+  assert.equal(ok({ title: "Grande-y-Gordo Mazos", kind: "cigar", packLabel: "mazo", packSize: 1 }), false, "a mazo of unknown size");
+  assert.equal(ok({ title: "Blitzen's Box Bash premium boxes", kind: "cigar", packLabel: "box", packSize: 1 }), false);
+  assert.equal(ok({ title: "3-Day Shipping for Just $5", kind: "other", packLabel: "shipping", packSize: 1 }), false);
+  assert.equal(ok({ title: "Ho Ho Holy Savings! 130+ Cigar Samplers", kind: "sampler", packLabel: "starting at", packSize: 1, conditions: "Up to 80% off; starting at $11.99" }), false);
+  assert.equal(ok({ title: "10-packs (as low as $18.99)", kind: "other", packLabel: "10-pack", packSize: 10 }), false, "an unbranded 'as low as' price");
+  assert.equal(ok({ title: "25% off accessories", kind: "promo", packSize: 1 }), false);
+  assert.equal(ok({ title: "Holiday Pop-Up Shop", kind: "other", packLabel: "each", packSize: 1, conditions: "Prices starting at $14.99 on select packs, bundles and boxes" }), false, "labelled each, but a mixed sale");
+  assert.equal(ok({ title: "La Palina sampler flights", kind: "sampler", packLabel: "each", packSize: 1, conditions: "Starting at $2.79 per stick" }), true, "says per stick");
+  const r = validateDeals({ deals: [
+    { title: "Grande-y-Gordo Mazos", kind: "cigar", pack_label: "mazo", pack_size: 1, sale_price: 23.5 },
+    { title: "Oliva Serie V Robusto", kind: "cigar", brand: "Oliva", pack_label: "5-pack", pack_size: 5, sale_price: 30 },
+  ] }, { links: [], emailDate: new Date("2026-12-03T12:00:00Z") });
+  assert.deepEqual(r.deals.map((d) => [d.packSize, d.unitPriceCents]), [[undefined, undefined], [5, 600]]);
+  assert.equal(r.deals[0].packLabel, "mazo", "the label is still shown");
 });

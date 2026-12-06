@@ -136,26 +136,37 @@ export interface AccuracyRow {
  * had been missing, and compared with what really happened.
  */
 export function estimateAccuracy(db: DatabaseSync, tz: string = appTimeZone()): AccuracyRow[] {
-  const rows = db.prepare("SELECT retailer, first_seen_at, expires_at FROM deals WHERE expires_at IS NOT NULL").all() as unknown as { retailer: string; first_seen_at: string; expires_at: string }[];
-  const runs = new Map<string, number[]>();
+  // Scored only on end dates an admin set from the shop's page: those are deals whose email gave no
+  // end date, which is exactly when an estimate is shown. Shops that state their end dates in every
+  // email never need an estimate, so scoring them says nothing about what people see.
+  const rows = db.prepare("SELECT retailer, first_seen_at, expires_at, end_set_at FROM deals WHERE expires_at IS NOT NULL").all() as unknown as {
+    retailer: string;
+    first_seen_at: string;
+    expires_at: string;
+    end_set_at: string | null;
+  }[];
+  const runs = new Map<string, { days: number; fromPage: boolean }[]>();
   for (const r of rows) {
     const d = dayDiff(localDate(new Date(r.first_seen_at), tz), r.expires_at);
-    if (d >= 0 && d <= MAX_DAYS) runs.set(r.retailer, [...(runs.get(r.retailer) ?? []), d]);
+    if (d >= 0 && d <= MAX_DAYS) runs.set(r.retailer, [...(runs.get(r.retailer) ?? []), { days: d, fromPage: r.end_set_at !== null }]);
   }
   const out: AccuracyRow[] = [];
   for (const [retailer, xs] of runs) {
-    if (xs.length <= MIN_STATED) continue;
-    let inWindow = 0, early = 0, late = 0;
+    let checked = 0, inWindow = 0, early = 0, late = 0;
     const misses: number[] = [];
-    xs.forEach((actual, i) => {
-      const others = xs.filter((_, j) => j !== i);
-      const s = summarize(others, [], "retailer") as RunStats;
-      if (actual >= Math.min(s.low, s.days) && actual <= Math.max(s.high, s.days)) inWindow++;
-      misses.push(Math.abs(s.days - actual));
-      if (s.days < actual) early++;
-      else if (s.days > actual) late++;
+    xs.forEach((x, i) => {
+      if (!x.fromPage) return;
+      // Estimated from the shop's other known deals, as if this one's date were missing.
+      const others = xs.filter((_, j) => j !== i).map((o) => o.days);
+      const s = summarize(others, [], "retailer");
+      if (!s || s.basis !== "stated") return;
+      checked++;
+      if (x.days >= Math.min(s.low, s.days) && x.days <= Math.max(s.high, s.days)) inWindow++;
+      misses.push(Math.abs(s.days - x.days));
+      if (s.days < x.days) early++;
+      else if (s.days > x.days) late++;
     });
-    out.push({ retailer, checked: xs.length, inWindow, typicalMiss: median(misses), early, late });
+    if (checked > 0) out.push({ retailer, checked, inWindow, typicalMiss: median(misses), early, late });
   }
   return out.sort((a, b) => a.retailer.localeCompare(b.retailer));
 }
@@ -242,7 +253,9 @@ export function estimateEnd(
   tz: string = appTimeZone(),
 ): EndEstimate | null {
   if (d.expires_at) return null;
-  const s = stats.byRetailer.get(d.retailer) ?? stats.overall;
+  // Only the shop's own history. Other shops' deals (mostly from shops that state their end dates)
+  // say little about a shop that never does, so such a shop gets no number until it has its own.
+  const s = stats.byRetailer.get(d.retailer) ?? null;
   const lastSeen = localDate(new Date(d.last_seen_at), tz);
   // The email's own wording about a short sale beats the retailer's average.
   const cue = cueEnd(d, tz);

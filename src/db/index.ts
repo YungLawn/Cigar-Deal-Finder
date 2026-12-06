@@ -4,7 +4,7 @@ import path from "node:path";
 import { upgradeDeals } from "../deals/maintenance";
 import { backfillProductKeys } from "../deals/product";
 import { usernameFromEmail } from "../auth/username";
-import { isSubscription } from "../extract/subscription";
+import { isSignupOffer, isSubscription, perCigarPriceReliable } from "../extract/subscription";
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS state (
@@ -251,6 +251,8 @@ function migrate(db: DatabaseSync): void {
   backfillProductKeys(db);
   backfillFirstSeenFromMail(db);
   removeSubscriptionDeals(db);
+  removeSignupOffers(db);
+  clearUnreliablePackSizes(db);
 }
 
 /**
@@ -265,6 +267,28 @@ function removeSubscriptionDeals(db: DatabaseSync): void {
   const drop = db.prepare("DELETE FROM deals WHERE id = ?");
   for (const r of rows) if (isSubscription(r.title, r.conditions)) drop.run(r.id);
   setState(db, "subscription_rule", "1");
+}
+
+/** Once: sign-up and standing offers saved before they were left out (welcome codes, military discounts) are removed. */
+function removeSignupOffers(db: DatabaseSync): void {
+  if (getState(db, "signup_rule") === "1") return;
+  const rows = db.prepare("SELECT id, title, conditions, sale_price_cents FROM deals").all() as { id: number; title: string; conditions: string | null; sale_price_cents: number | null }[];
+  const drop = db.prepare("DELETE FROM deals WHERE id = ?");
+  for (const r of rows) if (isSignupOffer(r.title, r.conditions, r.sale_price_cents !== null)) drop.run(r.id);
+  setState(db, "signup_rule", "1");
+}
+
+/** Once: pack sizes that gave a misleading price per cigar (a box of unknown size, a "starting at" price) are cleared. */
+function clearUnreliablePackSizes(db: DatabaseSync): void {
+  if (getState(db, "unit_rule") === "1") return;
+  const rows = db.prepare("SELECT id, title, kind, pack_label, pack_size, conditions, brand FROM deals WHERE pack_size IS NOT NULL OR unit_price_cents IS NOT NULL").all() as {
+    id: number; title: string; kind: string; pack_label: string | null; pack_size: number | null; conditions: string | null; brand: string | null;
+  }[];
+  const clear = db.prepare("UPDATE deals SET pack_size = NULL, unit_price_cents = NULL WHERE id = ?");
+  for (const r of rows) {
+    if (!perCigarPriceReliable({ title: r.title, kind: r.kind, packLabel: r.pack_label, packSize: r.pack_size, conditions: r.conditions, brand: r.brand })) clear.run(r.id);
+  }
+  setState(db, "unit_rule", "1");
 }
 
 function backfillFirstSeenFromMail(db: DatabaseSync): void {

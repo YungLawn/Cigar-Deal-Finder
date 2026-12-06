@@ -83,16 +83,18 @@ test("accuracy: each known end date is checked against the retailer's other deal
   runs.forEach((r, i) => {
     const first = new Date(Date.UTC(2026, 10, 1 + i * 3, 17));
     const end = new Date(first.getTime() + r * 86_400_000).toISOString().slice(0, 10);
-    deal(db, { title: `deal ${i}`, first: first.toISOString(), expires: end, page: null });
+    const id = deal(db, { title: `deal ${i}`, first: first.toISOString(), expires: end, page: null });
+    // Every deal but the first had its date set from the shop's page; the first stated it in the email.
+    if (i > 0) db.prepare("UPDATE deals SET end_set_at = ? WHERE id = ?").run(NOW.toISOString(), id);
   });
-  deal(db, { title: "thin", first: "2026-11-01T17:00:00Z", expires: "2026-11-02", retailer: "Thin Shop", page: null });
-  const [a] = estimateAccuracy(db, "America/New_York");
+  for (let i = 0; i < 5; i++) deal(db, { title: `stated ${i}`, first: `2026-11-0${1 + i}T17:00:00Z`, expires: `2026-11-0${3 + i}`, retailer: "Always Dated", page: null });
+  const [a, ...rest] = estimateAccuracy(db, "America/New_York");
   assert.equal(a.retailer, "Cigarpage");
-  assert.equal(a.checked, 6);
-  assert.equal(a.inWindow, 4, "the 1-day and 7-day runs fall outside the others' window");
+  assert.equal(a.checked, 5, "only the dates set from the shop's page are scored");
+  assert.equal(a.inWindow, 3, "the 1-day and 7-day runs fall outside the others' window");
   assert.equal(a.typicalMiss, 0, "most runs were exactly the typical 4 days");
   assert.deepEqual([a.early, a.late], [1, 1]);
-  assert.equal(estimateAccuracy(db, "America/New_York").length, 1, "a retailer with too few known dates is left out");
+  assert.equal(rest.length, 0, "a shop whose emails state every end date is not scored");
 });
 
 test("the same coupon code for the same discount is one offer, however differently it's titled", () => {
@@ -123,4 +125,43 @@ test("deals that drop out of a shop's emails teach the estimates", () => {
   for (let h = 0; h < 4; h++) msg(db, `2026-12-0${2 + h}T09:00:00Z`, "extracted", dom);
   const s = loadEndStats(db, new Date("2026-12-04T15:00:00Z"), "America/New_York");
   assert.deepEqual([s.byRetailer.get("Shop")?.days, s.byRetailer.get("Shop")?.basis, s.byRetailer.get("Shop")?.n], [3, "history", 5]);
+});
+
+test("the same sale from a shop that blocks the link checker is merged by its stated end date", () => {
+  const db = db0();
+  const sale = (title: string, first: string, pct: number | null, price: number | null, expires = "2026-12-09") => {
+    const id = deal(db, { title, first, expires, retailer: "Bestcigarprices", page: null });
+    db.prepare("UPDATE deals SET discount_pct = ?, sale_price_cents = ? WHERE id = ?").run(pct, price, id);
+    return id;
+  };
+  sale("130+ Cigar Samplers", "2026-12-03T15:00:00Z", 80, null);
+  sale("130+ Cigar Samplers", "2026-12-04T15:00:00Z", 80, 1199);
+  const kept = sale("Ho Ho Holy Savings! 130+ Cigar Samplers", "2026-12-05T15:00:00Z", 80, 1199);
+  sale("Short Smokes Nub 56% OFF", "2026-12-03T15:00:00Z", 56, null, "2026-12-07");
+  const sampler = sale("Nub 15-Cigar Sampler (Connecticut, Cameroon & Maduro)", "2026-12-04T15:00:00Z", 56, 5999, "2026-12-07");
+  sale("Nub cigars", "2026-12-05T15:00:00Z", 56, null, "2026-12-07");
+  sale("Premium Powerhouse 10-Cigar Sampler", "2026-12-04T15:00:00Z", 62, 4999, "2026-12-07"); // same day, different sale
+  sale("10 Exclusive Cigars Sampler", "2026-12-04T15:00:00Z", 48, 3999, "2026-12-09"); // same day, different sale
+  assert.equal(mergeSamePageDeals(db, NOW), 3);
+  const rows = db.prepare("SELECT id, title, first_seen_at, sale_price_cents FROM deals ORDER BY id").all() as any[];
+  assert.deepEqual(rows.map((r) => r.title).sort(), [
+    "Short Smokes Nub 56% OFF",
+    "Nub 15-Cigar Sampler (Connecticut, Cameroon & Maduro)",
+    "Ho Ho Holy Savings! 130+ Cigar Samplers",
+    "Premium Powerhouse 10-Cigar Sampler",
+    "10 Exclusive Cigars Sampler",
+  ].sort());
+  assert.equal(rows.length, 5, "three 130+ rows become one; the two unpriced Nub headers become one; the priced Nub sampler stays");
+  assert.equal(rows.find((r) => r.id === kept).first_seen_at, "2026-12-03T15:00:00Z", "dated from the first email of the sale");
+  assert.equal(rows.find((r) => r.id === kept).sale_price_cents, 1199, "the copy with a price is the one kept");
+  assert.ok(rows.find((r) => r.id === sampler), "a priced product isn't folded into a vague header");
+});
+
+test("different discounts or prices on the same end date stay separate", () => {
+  const db = db0();
+  for (const [t, pct, price] of [["Nub cigars", 56, null], ["Nub cigars", 30, null], ["Rocky Patel Edge", 40, 2999], ["Rocky Patel Edge", 40, 4999]] as const) {
+    const id = deal(db, { title: t, first: "2026-12-04T15:00:00Z", expires: "2026-12-07", retailer: "Bestcigarprices", page: null });
+    db.prepare("UPDATE deals SET discount_pct = ?, sale_price_cents = ? WHERE id = ?").run(pct, price, id);
+  }
+  assert.equal(mergeSamePageDeals(db, NOW), 0);
 });

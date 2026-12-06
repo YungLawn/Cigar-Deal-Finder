@@ -7,6 +7,7 @@ import { estimateEnd, type EndStats } from "@/deals/estimate";
 import { formatPrice } from "@/lib/format";
 import { publicLink } from "@/lib/publicLink";
 import { flagDealAction, setEndDateAction, watchDealAction } from "./actions";
+import { FROM_PRICE } from "@/extract/subscription";
 import Sparkline from "./Sparkline";
 
 export interface CardProps {
@@ -50,6 +51,8 @@ export function PriceHistory({ ctx }: { ctx?: PriceContext }) {
 
 export function DealCard({ d, now, stats, ctx, signedIn, watching, reported, reports, admin }: CardProps) {
   const href = publicLink(d, signedIn);
+  // "Starting at $11.99" is the cheapest item of a wider sale, so it reads "from $11.99".
+  const fromPrice = FROM_PRICE.test(`${d.title} ${d.conditions ?? ""} ${d.pack_label ?? ""}`);
   const end = describeEnd(d, now, undefined, undefined, estimateEnd(d, stats));
   return (
     <article className="deal">
@@ -129,7 +132,7 @@ export function DealCard({ d, now, stats, ctx, signedIn, watching, reported, rep
         {d.sale_price_cents !== null ? (
           <>
             {d.discount_pct !== null && <span className="pill">{d.discount_pct}% off</span>}
-            <strong>{formatPrice(d.sale_price_cents)}</strong>
+            <strong>{fromPrice ? "from " : ""}{formatPrice(d.sale_price_cents)}</strong>
           </>
         ) : (
           <>
@@ -137,7 +140,7 @@ export function DealCard({ d, now, stats, ctx, signedIn, watching, reported, rep
             <span className="muted">no price listed</span>
           </>
         )}
-        {d.pack_label && <span className="muted">{d.pack_label}</span>}
+        {d.pack_label && !/^(starting at|from|as low as)$/i.test(d.pack_label.trim()) && <span className="muted">{d.pack_label}</span>}
         {d.unit_price_cents !== null && <span className="unit">{formatPrice(d.unit_price_cents)} each</span>}
         {d.original_price_cents !== null && <s className="muted">{formatPrice(d.original_price_cents)}</s>}
       </div>
