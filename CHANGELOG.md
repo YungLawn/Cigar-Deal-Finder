@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.13.1 — One-time personal codes are sign-up offers (2026-12-06)
+- **An offer with a one-time personal code is hidden like other sign-up offers**, whatever its title says. JR Cigars' welcome email ("15% off your order with code LTWSEPU-A5HW-MHFD-KM7W-3CT2") slipped past the welcome/first-order wording. A personal code has three or more dash-separated groups, at least two of them mixing letters and digits; shared codes such as "SHIP5", "WELCOME10", "CYBER-MON-DAY" or "BF-2026" don't match. Saved ones are removed once on first start.
+- 192 tests.
+
 ## 1.13.0 — Rules learned from the first week of deals (2026-12-06)
 - **Sign-up and standing offers are hidden.** Welcome and first-order codes ("10% off your first order", "20% off your next order" welcome offers), subscriber and birthday offers, and permanent programs such as "Military and First Responders 10% off" are no longer recorded as deals: they come from signing the deals inbox up to each shop, are often single-use for that inbox, and never really end. The reader is told to skip them, anything that still comes back is dropped before it is saved, and saved ones are removed once on first start. A cigar on sale whose fine print mentions new customers is still a deal, and so is a "Veterans Day sale".
 - **No misleading price per cigar.** A price is only divided into a price per cigar when the pack size really says how many cigars it buys. Not for coupons, shipping offers ("3-Day Shipping for $5" was "$5.00 each") or accessories; not for a box, bundle, mazo or assortment of unknown size ("Grande-y-Gordo Mazos" was "$23.50 each"); and not for an unbranded "starting at" price for a mix of packs, bundles or boxes. "Starting at $2.79 per stick" keeps its per-stick price. Such deals no longer sort by price per cigar or appear in Compare, and saved ones are corrected once on first start. A "starting at" price now reads **"from $11.99"**.

@@ -275,6 +275,7 @@ test("once, saved sign-up offers are removed and misleading per-cigar prices cle
   ins.run("Military and First Responders 10% off entire order", "promo", null, null, null, null, 10, "k2");
   ins.run("Grande-y-Gordo Mazos", "cigar", "mazo", 1, 2350, 2350, 80, "k3");
   ins.run("Oliva Serie V Robusto", "cigar", "5-pack", 5, 3000, 600, null, "k4");
+  ins.run("15% off your order with code LTWSEPU-A5HW-MHFD-KM7W-3CT2", "promo", null, null, null, null, 15, "k5");
   first.prepare("DELETE FROM state WHERE key IN ('signup_rule', 'unit_rule')").run();
   first.close();
   const db = openDb(file);

@@ -131,7 +131,7 @@ export function validateDeals(raw: unknown, ctx: ValidationContext): { deals: Ex
     }
 
     // Welcome, first-order, subscriber and military offers are the inbox's own sign-up perks, not deals.
-    if (isSignupOffer(title, clean(o.conditions, 200), salePriceCents !== undefined)) {
+    if (isSignupOffer(title, clean(o.conditions, 200), salePriceCents !== undefined, clean(o.promo_code, 40))) {
       problems.push(`Dropped deal #${i + 1}: a sign-up or standing offer, not a deal ("${title.slice(0, 60)}").`);
       continue;
     }

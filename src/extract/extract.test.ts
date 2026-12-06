@@ -1,5 +1,5 @@
 import { test } from "node:test";
-import { isSignupOffer, isSubscription, perCigarPriceReliable } from "./subscription";
+import { hasPersonalCode, isSignupOffer, isSubscription, perCigarPriceReliable } from "./subscription";
 import assert from "node:assert/strict";
 import { extractDeals } from "./index";
 import { validateDeals } from "./schema";
@@ -282,4 +282,18 @@ test("a price per cigar only when the pack size really says how many cigars the 
   ] }, { links: [], emailDate: new Date("2026-12-03T12:00:00Z") });
   assert.deepEqual(r.deals.map((d) => [d.packSize, d.unitPriceCents]), [[undefined, undefined], [5, 600]]);
   assert.equal(r.deals[0].packLabel, "mazo", "the label is still shown");
+});
+
+test("one-time personal codes mark a sign-up offer", () => {
+  for (const c of ["LTWSEPU-A5HW-MHFD-KM7W-3CT2", "M2SM-VSB4-IM5W"]) assert.equal(hasPersonalCode(c), true, c);
+  for (const c of ["SHIP5", "WELCOME10", "CYBER-MON-DAY", "BF-2026", "HOLIDAY-2026-SALE", "X1Y-2Z"]) assert.equal(hasPersonalCode(c), false, c);
+  assert.equal(isSignupOffer("15% off your order with code LTWSEPU-A5HW-MHFD-KM7W-3CT2"), true, "code in the title");
+  assert.equal(isSignupOffer("15% off your order", null, false, "LTWSEPU-A5HW-MHFD-KM7W-3CT2"), true, "code in its own field");
+  assert.equal(isSignupOffer("Padron 1964 box", null, true, "M2SM-VSB4-IM5W"), true, "even with a price: the code only works for this inbox");
+  assert.equal(isSignupOffer("3-Day Shipping for Just $5", null, false, "SHIP5"), false);
+  const r = validateDeals({ deals: [
+    { title: "15% off your order", kind: "promo", discount_percent: 15, promo_code: "LTWSEPU-A5HW-MHFD-KM7W-3CT2" },
+    { title: "3-Day Shipping for Just $5", kind: "promo", sale_price: 5, promo_code: "SHIP5" },
+  ] }, { links: [], emailDate: new Date("2026-12-03T12:00:00Z") });
+  assert.deepEqual(r.deals.map((d) => d.title), ["3-Day Shipping for Just $5"]);
 });

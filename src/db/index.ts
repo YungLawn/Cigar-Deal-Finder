@@ -271,11 +271,14 @@ function removeSubscriptionDeals(db: DatabaseSync): void {
 
 /** Once: sign-up and standing offers saved before they were left out (welcome codes, military discounts) are removed. */
 function removeSignupOffers(db: DatabaseSync): void {
-  if (getState(db, "signup_rule") === "1") return;
-  const rows = db.prepare("SELECT id, title, conditions, sale_price_cents FROM deals").all() as { id: number; title: string; conditions: string | null; sale_price_cents: number | null }[];
+  // "2": the rule also covers one-time personal codes (v1.13.1), so it runs once more.
+  if (getState(db, "signup_rule") === "2") return;
+  const rows = db.prepare("SELECT id, title, conditions, sale_price_cents, promo_code FROM deals").all() as {
+    id: number; title: string; conditions: string | null; sale_price_cents: number | null; promo_code: string | null;
+  }[];
   const drop = db.prepare("DELETE FROM deals WHERE id = ?");
-  for (const r of rows) if (isSignupOffer(r.title, r.conditions, r.sale_price_cents !== null)) drop.run(r.id);
-  setState(db, "signup_rule", "1");
+  for (const r of rows) if (isSignupOffer(r.title, r.conditions, r.sale_price_cents !== null, r.promo_code)) drop.run(r.id);
+  setState(db, "signup_rule", "2");
 }
 
 /** Once: pack sizes that gave a misleading price per cigar (a box of unknown size, a "starting at" price) are cleared. */

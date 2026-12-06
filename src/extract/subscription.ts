@@ -25,9 +25,23 @@ export function isSubscription(title: string, conditions?: string | null): boole
 const SIGNUP =
   /\b(?:welcome\s+(?:offer|code|discount|gift|deal|coupon)s?|first\s+(?:order|purchase)|first[- ]time\s+(?:customer|buyer|order|shopper)s?|new\s+(?:customer|subscriber|member)s?|subscriber\s+(?:offer|discount|deal|exclusive)s?|for\s+signing\s+up|sign[- ]?up\s+(?:offer|discount|bonus|code)s?|military\s+(?:and|&|\/)\s+first\s+responders?|military\s+discount|first\s+responders?\s+discount|birthday\s+(?:offer|discount|gift|code)s?)\b/i;
 
-export function isSignupOffer(title: string, conditions?: string | null, hasPrice = false): boolean {
+export function isSignupOffer(title: string, conditions?: string | null, hasPrice = false, code?: string | null): boolean {
   if (SIGNUP.test(title)) return true;
+  if ([code, title, conditions].some((t) => t && hasPersonalCode(t))) return true;
   return !hasPrice && !!conditions && SIGNUP.test(conditions);
+}
+
+/**
+ * A one-time code made for the inbox that signed up ("M2SM-VSB4-IM5W", "LTWSEPU-A5HW-MHFD-KM7W-3CT2"):
+ * three or more dash-separated groups, at least two of them mixing letters and digits. Shared codes
+ * ("SHIP5", "WELCOME10", "CYBER-MON-DAY", "BF-2026") don't look like that.
+ */
+export function hasPersonalCode(text: string): boolean {
+  for (const m of text.matchAll(/\b[A-Za-z0-9]{3,}(?:-[A-Za-z0-9]{3,}){2,}\b/g)) {
+    const groups = m[0].split("-");
+    if (groups.filter((g) => /[A-Za-z]/.test(g) && /\d/.test(g)).length >= 2) return true;
+  }
+  return false;
 }
 
 /** "Starting at $11.99", "as low as", "from $": the price is the cheapest item of a wider sale. */
